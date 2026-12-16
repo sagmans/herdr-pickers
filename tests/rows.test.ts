@@ -90,7 +90,7 @@ describe("agent row rendering", () => {
         agentTarget: "pane-1",
         agentLabel: "pi",
         repo: "sample-repo",
-        repoKey: "/home/dev/sample-repo",
+        repoKey: "/home/carol/sample-repo",
       }),
       agent({
         id: "a2",
@@ -102,7 +102,7 @@ describe("agent row rendering", () => {
     ]);
 
     expect(items[0]?.group?.display).toBe(`\x1b[1m${TOKYO_NIGHT.group}▾ sample-repo · alice${RESET}${RESET}`);
-    expect(items[1]?.group?.display).toBe(`\x1b[1m${TOKYO_NIGHT.group}▾ sample-repo · dev${RESET}${RESET}`);
+    expect(items[1]?.group?.display).toBe(`\x1b[1m${TOKYO_NIGHT.group}▾ sample-repo · carol${RESET}${RESET}`);
   });
 
   test("marks the focused agent line for picker preselection", () => {
