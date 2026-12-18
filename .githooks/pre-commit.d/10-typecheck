@@ -1,7 +1,131 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Type errors are the cheapest regressions to catch, and tsc on this repo
-# finishes in seconds, so it gates each commit instead of waiting for push.
-set -eu
-cd "$(git rev-parse --show-toplevel)"
-echo "pre-commit: bun run typecheck"
-scripts/run-tool bun run typecheck
+# finishes in seconds, so it gates each commit on the staged index snapshot
+# rather than reading the dirty working tree.
+set -euo pipefail
+
+# shellcheck disable=SC1090,SC1091  # path exported by .githooks/lib/run-local.sh
+. "${HOOK_HELPERS:?run from .githooks (scripts/setup-hooks)}"
+
+readonly SCRATCH_PREFIX='herdr-typecheck-staged'
+readonly TYPECHECK_TIMEOUT_SECONDS=120
+readonly INSTALL_TIMEOUT_SECONDS=180
+readonly REGULAR_MODES=' 100644 100755 '
+readonly HELPERS_REL='.githooks/lib/helpers.sh'
+readonly RUN_TOOL_REL='scripts/run-tool'
+readonly -a CONTROL_FILES=(
+	'tsconfig.json'
+	'package.json'
+	'bun.lock'
+	'mise.toml'
+	"$RUN_TOOL_REL"
+)
+
+top=$(cd -- "$(git rev-parse --show-toplevel)" && pwd -P)
+cd -- "$top"
+
+is_typecheck_trigger() {
+	case "$1" in
+	*.ts | *.tsx | *.mts | *.cts | tsconfig.json | package.json | bun.lock | mise.toml | "$RUN_TOOL_REL" | "$HELPERS_REL")
+		return 0
+		;;
+	*) return 1 ;;
+	esac
+}
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/$SCRATCH_PREFIX.XXXXXX")
+# shellcheck disable=SC2329  # invoked by cleanup trap
+cleanup() {
+	case "$scratch" in
+	*/"$SCRATCH_PREFIX".*) rm -rf -- "$scratch" ;;
+	esac
+}
+trap cleanup EXIT
+trap 'exit "$SIGNAL_STATUS_HUP"' HUP
+trap 'exit "$SIGNAL_STATUS_INT"' INT
+trap 'exit "$SIGNAL_STATUS_TERM"' TERM
+scratch=$(cd -- "$scratch" && pwd -P)
+
+# Include deletions so removing a referenced TypeScript module or control file triggers checks.
+triggered=0
+changed_raw="$scratch/changed-paths"
+staged_git diff --cached --name-only -z >"$changed_raw"
+while IFS= read -r -d '' path; do
+	if is_typecheck_trigger "$path"; then
+		triggered=1
+		break
+	fi
+done <"$changed_raw"
+[ "$triggered" -eq 1 ] || exit 0
+
+# Verify regular non-symlink modes for control files and TypeScript sources before checkout.
+raw_index="$scratch/raw-index"
+regular_list="$scratch/regular-files"
+staged_git ls-files --stage -z >"$raw_index"
+: >"$regular_list"
+while IFS= read -r -d '' entry; do
+	mode="${entry%% *}"
+	path="${entry#*$'\t'}"
+	case "$path" in
+	node_modules | node_modules/*)
+		echo "pre-commit: tracked node_modules path is not allowed: $path" >&2
+		exit 1
+		;;
+	esac
+	if is_typecheck_trigger "$path"; then
+		case "$REGULAR_MODES" in
+		*" $mode "*) ;;
+		*)
+			echo "pre-commit: staged $path must be a regular file (mode $mode rejected)" >&2
+			exit 1
+			;;
+		esac
+	fi
+	case "$REGULAR_MODES" in
+	*" $mode "*) printf '%s\0' "$path" >>"$regular_list" ;;
+	esac
+done <"$raw_index"
+
+for req in "${CONTROL_FILES[@]}" "$HELPERS_REL"; do
+	case "$(staged_git ls-files -s -- "$req")" in
+	100644\ * | 100755\ *) ;;
+	*)
+		echo "pre-commit: required control file missing or non-regular in index: $req" >&2
+		exit 1
+		;;
+	esac
+	if [ "$(staged_git cat-file -s ":$req")" -eq 0 ]; then
+		echo "pre-commit: staged control file is empty: $req" >&2
+		exit 1
+	fi
+done
+
+tree="$scratch/tree"
+mkdir -- "$tree"
+staged_git checkout-index -f -z --stdin --prefix="$tree/" <"$regular_list"
+
+if [ -L "$tree/$RUN_TOOL_REL" ] || [ ! -x "$tree/$RUN_TOOL_REL" ]; then
+	echo "pre-commit: staged $RUN_TOOL_REL must be an executable regular file" >&2
+	exit 1
+fi
+
+export MISE_IGNORED_CONFIG_PATHS="${MISE_IGNORED_CONFIG_PATHS:+$MISE_IGNORED_CONFIG_PATHS:}$tree"
+
+# Reuse top-level node_modules only when package manifests and lockfiles match verbatim.
+if [ -d "$top/node_modules" ] && [ ! -L "$top/node_modules" ] &&
+	cmp -s -- "$tree/package.json" "$top/package.json" &&
+	cmp -s -- "$tree/bun.lock" "$top/bun.lock"; then
+	ln -s -- "$top/node_modules" "$tree/node_modules"
+else
+	(
+		cd -- "$tree"
+		echo "pre-commit: bun install --frozen-lockfile --ignore-scripts (staged manifest)"
+		run_step 'staged bun install' "$INSTALL_TIMEOUT_SECONDS" "$RUN_TOOL_REL" bun install --frozen-lockfile --ignore-scripts
+	)
+fi
+
+(
+	cd -- "$tree"
+	echo "pre-commit: bun run typecheck (staged snapshot)"
+	run_step 'staged typecheck' "$TYPECHECK_TIMEOUT_SECONDS" "$RUN_TOOL_REL" bun run typecheck
+)

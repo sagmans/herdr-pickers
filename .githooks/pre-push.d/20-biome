@@ -6,6 +6,9 @@ set -euo pipefail
 # shellcheck disable=SC1090,SC1091  # path exported by .githooks/lib/run-local.sh
 . "${HOOK_HELPERS:?run from .githooks (scripts/setup-hooks)}"
 
+readonly INSTALL_TIMEOUT_SECONDS=180
+readonly BIOME_TIMEOUT_SECONDS=120
+
 # Runs inside the commit's tree (in place or in at_sha's temporary worktree).
 biome_ci() {
 	local git_dir common_dir
@@ -17,15 +20,15 @@ biome_ci() {
 	# fails with a hint when it is missing or stale.
 	if [ "$git_dir" != "$common_dir" ] && [ ! -d node_modules ]; then
 		echo "pre-push: bun install --frozen-lockfile --ignore-scripts"
-		scripts/run-tool bun install --frozen-lockfile --ignore-scripts
+		run_step 'bun install' "$INSTALL_TIMEOUT_SECONDS" scripts/run-tool bun install --frozen-lockfile --ignore-scripts || return 1
 	fi
 	echo "pre-push: bun run lint (biome ci)"
-	scripts/run-tool bun run lint
+	run_step 'bun run lint' "$BIOME_TIMEOUT_SECONDS" scripts/run-tool bun run lint || return 1
 }
 
 # for loop, not `| while`: a failure must exit this script (fail closed).
+# pushed_shas already deduplicates while preserving oldest-first commit order.
 shas=$(pushed_shas <"$HOOK_STDIN_FILE") || exit 1
-shas=$(printf '%s\n' "$shas" | sort -u)
 # shellcheck disable=SC2086  # one SHA per word
 for sha in $shas; do
 	echo "pre-push: biome ci on $(git rev-parse --short "$sha")"

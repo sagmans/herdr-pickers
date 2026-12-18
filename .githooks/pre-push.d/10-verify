@@ -5,20 +5,25 @@ set -eu
 # shellcheck disable=SC1090,SC1091  # path exported by .githooks/lib/run-local.sh
 . "${HOOK_HELPERS:?run from .githooks (scripts/setup-hooks)}"
 
+readonly INSTALL_TIMEOUT_SECONDS=180
+readonly TEST_TIMEOUT_SECONDS=180
+readonly TYPECHECK_TIMEOUT_SECONDS=120
+readonly AUDIT_TIMEOUT_SECONDS=120
+
 verify() {
 	echo "pre-push: bun install --frozen-lockfile --ignore-scripts"
-	scripts/run-tool bun install --frozen-lockfile --ignore-scripts
+	run_step 'bun install' "$INSTALL_TIMEOUT_SECONDS" scripts/run-tool bun install --frozen-lockfile --ignore-scripts || return 1
 	echo "pre-push: bun test"
-	scripts/run-tool bun test
+	run_step 'bun test' "$TEST_TIMEOUT_SECONDS" scripts/run-tool bun test || return 1
 	echo "pre-push: bun run typecheck"
-	scripts/run-tool bun run typecheck
+	run_step 'bun run typecheck' "$TYPECHECK_TIMEOUT_SECONDS" scripts/run-tool bun run typecheck || return 1
 	echo "pre-push: bun audit"
-	scripts/run-tool bun audit
+	run_step 'bun audit' "$AUDIT_TIMEOUT_SECONDS" scripts/run-tool bun audit || return 1
 }
 
 # for loop, not `| while`: a failure must exit this script (fail closed).
+# pushed_shas already deduplicates while preserving oldest-first commit order.
 shas=$(pushed_shas <"$HOOK_STDIN_FILE") || exit 1
-shas=$(printf '%s\n' "$shas" | sort -u)
 # shellcheck disable=SC2086  # one SHA per word
 for sha in $shas; do
 	echo "pre-push: verifying $(git rev-parse --short "$sha")"

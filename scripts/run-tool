@@ -1,17 +1,73 @@
 #!/bin/sh
-# Runs a repo tool (bun, tsc through bun) on the toolchain pinned in
-# mise.toml and checksummed in mise.lock, so git hooks check with the same
-# versions contributors and the smoke workflow use. Without mise the tool on
-# PATH runs, so the hooks still work on a plain machine.
+# Runs a repo tool (bun, uv, herdr) on the exact version pinned in mise.toml
+# while ignoring the checkout's own mise.toml path so detached worktrees and
+# temporary staged snapshots never abort under MISE_PARANOID=1. Fails closed
+# when mise, the tool pin, or the pinned install is unavailable.
 # Usage: scripts/run-tool <command> [args...]
 set -eu
+
+MISE_CONFIG_REL='mise.toml'
 
 if [ "$#" -eq 0 ]; then
 	echo "run-tool: usage: scripts/run-tool <command> [args...]" >&2
 	exit 2
 fi
 
-if command -v mise >/dev/null 2>&1; then
-	exec mise exec -- "$@"
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd -P)
+mise_config="$repo_root/$MISE_CONFIG_REL"
+
+if [ ! -f "$mise_config" ] || [ -L "$mise_config" ]; then
+	echo "run-tool: missing or symlinked $mise_config" >&2
+	exit 1
 fi
+
+tool="$1"
+# Parse exact X.Y.Z version pin from [tools] of mise.toml without calling python3.
+pin=$(awk -v key="$tool" '
+	/^\[/ { in_tools = ($0 ~ /^\[tools\][[:space:]]*(#.*)?$/); next }
+	in_tools {
+		line = $0
+		sub(/[[:space:]]*#.*/, "", line)
+		if (line ~ "^\"?" key "\"?[[:space:]]*=[[:space:]]*\"[0-9]+\\.[0-9]+\\.[0-9]+\"[[:space:]]*$") {
+			sub(/^[^=]*=[[:space:]]*"/, "", line)
+			sub(/".*$/, "", line)
+			val = line
+			count++
+		}
+	}
+	END { if (count == 1) print val }
+' "$mise_config")
+
+if [ -z "$pin" ]; then
+	echo "run-tool: no exact $tool pin found in [tools] of $mise_config" >&2
+	exit 1
+fi
+
+if ! command -v mise >/dev/null 2>&1; then
+	echo "run-tool: mise is required for pinned $tool@$pin" >&2
+	exit 1
+fi
+
+export MISE_IGNORED_CONFIG_PATHS="${MISE_IGNORED_CONFIG_PATHS:+$MISE_IGNORED_CONFIG_PATHS:}$repo_root"
+
+# Resolve exact tool@version install directory from / so MISE_PARANOID=1 never
+# rejects untrusted worktree/snapshot configs or falls back to ambient versions.
+pinned_paths=$(
+	MISE_NO_CONFIG=1 mise --no-config bin-paths "$tool@$pin" </dev/null 2>/dev/null | paste -sd: -
+) || pinned_paths=''
+
+if [ -z "$pinned_paths" ]; then
+	echo "run-tool: failed to resolve pinned $tool@$pin (run: mise install)" >&2
+	exit 1
+fi
+
+PATH="$pinned_paths:$PATH"
+export PATH
+
+if ! command -v "$tool" >/dev/null 2>&1; then
+	echo "run-tool: $tool@$pin binary missing from resolved path" >&2
+	exit 1
+fi
+
 exec "$@"
