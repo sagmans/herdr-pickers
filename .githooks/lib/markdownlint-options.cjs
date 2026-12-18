@@ -7,12 +7,12 @@
 // temporary copy so findings never show. Only the top-level keys below are
 // accepted (deny by default), so a key added by a later release is refused
 // until it is reviewed.
-// The file must parse as JSON with comments and trailing commas, the syntax
-// markdownlint-cli2 accepts for .jsonc; a YAML file must use that JSON form,
-// because no YAML parser is available here and an unparsed file cannot be
-// judged. Any parse error blocks (fail closed).
-// Usage: node markdownlint-options.cjs <file>...; prints one line per problem
-// and exits 1 when there is any.
+// .jsonc files are parsed as JSON with comments and trailing commas; .yaml
+// files must use strict JSON syntax (no // or /* comments, which are plain
+// YAML scalars rather than comments). Passing --canonicalize rewrites each
+// validated disposable copy as strict JSON containing only allowlisted keys,
+// eliminating parser differentials between this validator and markdownlint-cli2.
+// Usage: node markdownlint-options.cjs [--canonicalize] <file>...
 "use strict";
 
 const fs = require("node:fs");
@@ -34,6 +34,7 @@ const ALLOWED_KEYS = new Set([
 const EXIT_PROBLEMS = 1;
 const EXIT_USAGE = 2;
 const BYTE_ORDER_MARK = "\uFEFF";
+const CANONICALIZE_FLAG = "--canonicalize";
 
 // stringEnd returns the index just past the JSON string that opens at i.
 function stringEnd(text, i) {
@@ -44,14 +45,26 @@ function stringEnd(text, i) {
   return j + 1;
 }
 
+// Match every line terminator jsonc-parser recognizes so a lone \r, \u2028, or
+// \u2029 cannot terminate a // comment in markdownlint-cli2 while remaining
+// hidden inside this validator's comment span.
+function lineCommentEnd(text, start) {
+  let j = start + 2;
+  while (j < text.length) {
+    const ch = text[j];
+    if (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
+      return j;
+    }
+    j += 1;
+  }
+  return text.length;
+}
+
 // commentEnd returns the index just past the comment that opens at i, or -1
 // when no comment opens there.
 function commentEnd(text, i) {
   if (text[i] !== "/") return -1;
-  if (text[i + 1] === "/") {
-    const end = text.indexOf("\n", i);
-    return end < 0 ? text.length : end;
-  }
+  if (text[i + 1] === "/") return lineCommentEnd(text, i);
   if (text[i + 1] === "*") {
     const end = text.indexOf("*/", i + 2);
     if (end < 0) throw new Error("unterminated block comment");
@@ -85,39 +98,72 @@ function stripJsonc(text) {
   return out.join("");
 }
 
-// problemsOf returns the reasons one options file is refused.
-function problemsOf(file) {
+function isYamlFile(file) {
+  const lower = file.toLowerCase();
+  return lower.endsWith(".yaml") || lower.endsWith(".yml");
+}
+
+// validateFile checks one options file and returns { problems, clean }.
+function validateFile(file) {
   let text;
   try {
     text = fs.readFileSync(file, "utf8");
   } catch (error) {
-    return [`cannot read the file (${error.code || error.message})`];
+    return {
+      problems: [`cannot read the file (${error.code || error.message})`],
+      clean: null,
+    };
   }
   if (text.startsWith(BYTE_ORDER_MARK)) text = text.slice(1);
   let options;
   try {
-    options = JSON.parse(stripJsonc(text));
+    // YAML treats // and /* as plain scalars rather than comments, so .yaml
+    // options files must parse as strict JSON without comment stripping.
+    options = isYamlFile(file) ? JSON.parse(text) : JSON.parse(stripJsonc(text));
   } catch (error) {
-    return [`cannot parse it as JSON with comments (${error.message}); write it in that form`];
+    const expected = isYamlFile(file) ? "strict JSON" : "JSON with comments";
+    return {
+      problems: [`cannot parse it as ${expected} (${error.message}); write it in that form`],
+      clean: null,
+    };
   }
   if (options === null || typeof options !== "object" || Array.isArray(options)) {
-    return ["the top level must be an object"];
+    return { problems: ["the top level must be an object"], clean: null };
   }
-  return Object.keys(options)
+  const problems = Object.keys(options)
     .filter((key) => !ALLOWED_KEYS.has(key))
     .map((key) => `key "${key}" is not allowed (allowed: ${[...ALLOWED_KEYS].join(", ")})`);
+  if (problems.length > 0) return { problems, clean: null };
+  const clean = Object.create(null);
+  for (const key of Object.keys(options)) {
+    clean[key] = options[key];
+  }
+  return { problems: [], clean };
 }
 
-function main(files) {
+function main(argv) {
+  let canonicalize = false;
+  const files = [];
+  for (const arg of argv) {
+    if (arg === CANONICALIZE_FLAG && files.length === 0) {
+      canonicalize = true;
+    } else {
+      files.push(arg);
+    }
+  }
   if (files.length === 0) {
-    process.stderr.write("usage: node markdownlint-options.cjs <file>...\n");
+    process.stderr.write("usage: node markdownlint-options.cjs [--canonicalize] <file>...\n");
     return EXIT_USAGE;
   }
   let failed = false;
   for (const file of files) {
-    for (const problem of problemsOf(file)) {
+    const { problems, clean } = validateFile(file);
+    for (const problem of problems) {
       process.stdout.write(`${file}: ${problem}\n`);
       failed = true;
+    }
+    if (problems.length === 0 && canonicalize && clean !== null) {
+      fs.writeFileSync(file, `${JSON.stringify(clean, null, 2)}\n`, "utf8");
     }
   }
   return failed ? EXIT_PROBLEMS : 0;

@@ -12,12 +12,12 @@ COMMIT_SOURCE="${2:-}"
 # merge, because MERGE_MSG exists, but it is not a merge commit. pre-push
 # rejects a replay that lacks the trailer, so the injection still has to run.
 case "$COMMIT_SOURCE" in
-    squash) exit 0 ;;
-    merge)
-        if ! git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
-            exit 0
-        fi
-        ;;
+squash) exit 0 ;;
+merge)
+	if ! git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+		exit 0
+	fi
+	;;
 esac
 
 # Skip fixup/squash prefix commits: autosquash folds them into a commit that
@@ -27,7 +27,7 @@ esac
 subject=''
 IFS= read -r subject <"$COMMIT_MSG_FILE" || true
 case "$subject" in
-    fixup!* | squash!* | amend!*) exit 0 ;;
+fixup!* | squash!* | amend!*) exit 0 ;;
 esac
 
 # Build the Signed-off-by line from git's author identity
@@ -35,7 +35,7 @@ SOB=$(git var GIT_AUTHOR_IDENT | sed -n 's/^\(.*>\).*/Signed-off-by: \1/p')
 
 # Add trailer only if not already present
 if ! grep -qsF "$SOB" "$COMMIT_MSG_FILE"; then
-    git interpret-trailers --in-place --trailer "$SOB" "$COMMIT_MSG_FILE"
+	git interpret-trailers --in-place --trailer "$SOB" "$COMMIT_MSG_FILE"
 fi
 
 exit 0

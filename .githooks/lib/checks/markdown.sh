@@ -42,9 +42,9 @@ index="${PROJECT_HOOK_INDEX_FILE:?markdown.sh: run from the pre-commit hook}"
 # git runs pre-commit at the worktree top, so index paths resolve from here.
 files=()
 while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
-    # --raw meta: ":<old mode> <new mode> <old sha> <new sha> <status>"
-    read -r _ mode _ <<<"$meta"
-    [[ "$REGULAR_MODES" == *" $mode "* ]] && files+=("$path")
+	# --raw meta: ":<old mode> <new mode> <old sha> <new sha> <status>"
+	read -r _ mode _ <<<"$meta"
+	[[ "$REGULAR_MODES" == *" $mode "* ]] && files+=("$path")
 done < <(GIT_INDEX_FILE="$index" git diff --cached --raw -z --no-renames --diff-filter=ACM -- "${MARKDOWN_PATHSPECS[@]}")
 [ "${#files[@]}" -gt 0 ] || exit 0
 
@@ -57,77 +57,83 @@ cd "$top"
 configs=()
 cli2_configs=()
 has_root_rules=0
-while IFS= read -r -d '' path; do
-    name="${path##*/}"
-    case "$name" in
-        .markdownlint*.cjs | .markdownlint*.mjs | .markdownlint*.js)
-            echo >&2 "❌ $CHECK: $path is a JavaScript config; the hook runs only declarative configs (.jsonc, .json, .yaml)"
-            exit 1
-            ;;
-    esac
-    if [[ "$RULES_CONFIGS$CLI2_CONFIGS" == *" $name "* ]]; then
-        configs+=("$path")
-        [[ "$path" == "$name" && "$RULES_CONFIGS" == *" $name "* ]] && has_root_rules=1
-        [[ "$CLI2_CONFIGS" == *" $name "* ]] && cli2_configs+=("$path")
-    fi
-done < <(GIT_INDEX_FILE="$index" git ls-files -z -- "$CONFIG_PATHSPEC")
+while IFS= read -r -d '' entry; do
+	mode="${entry%% *}"
+	path="${entry#*$'\t'}"
+	name="${path##*/}"
+	case "$name" in
+	.markdownlint*.cjs | .markdownlint*.mjs | .markdownlint*.js)
+		echo >&2 "❌ $CHECK: $path is a JavaScript config; the hook runs only declarative configs (.jsonc, .json, .yaml)"
+		exit 1
+		;;
+	esac
+	if [[ "$RULES_CONFIGS$CLI2_CONFIGS" == *" $name "* ]]; then
+		if [[ "$REGULAR_MODES" != *" $mode "* ]]; then
+			echo >&2 "❌ $CHECK: $path is not a regular file (mode $mode); symlinked Markdown configs are not allowed"
+			exit 1
+		fi
+		configs+=("$path")
+		[[ "$path" == "$name" && "$RULES_CONFIGS" == *" $name "* ]] && has_root_rules=1
+		[[ "$CLI2_CONFIGS" == *" $name "* ]] && cli2_configs+=("$path")
+	fi
+done < <(GIT_INDEX_FILE="$index" git ls-files -s -z -- "$CONFIG_PATHSPEC")
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hook-markdown.XXXXXX")"
 # Only the mktemp directory this run created, never a computed parent.
 cleanup() {
-    case "$tmp" in
-        */hook-markdown.*) rm -rf -- "$tmp" ;;
-    esac
+	case "$tmp" in
+	*/hook-markdown.*) rm -rf -- "$tmp" ;;
+	esac
 }
 trap cleanup EXIT
 
 tree="$tmp/tree"
 mkdir "$tree"
 printf '%s\0' "${files[@]}" ${configs[@]+"${configs[@]}"} |
-    GIT_INDEX_FILE="$index" git checkout-index -z --stdin --prefix="$tree/"
+	GIT_INDEX_FILE="$index" git checkout-index -z --stdin --prefix="$tree/"
 
 # The staged copies are judged, never the worktree files. node is the
 # runtime markdownlint-cli2 itself needs; without it nothing can be judged.
 if [ "${#cli2_configs[@]}" -gt 0 ]; then
-    if ! command -v node >/dev/null 2>&1; then
-        echo >&2 "❌ $CHECK: node not found; it is needed to check ${cli2_configs[*]}; $NODE_HINT"
-        exit 1
-    fi
-    if ! problems="$(cd "$tree" && node "$lib_dir/$OPTIONS_VALIDATOR_NAME" "${cli2_configs[@]}" 2>&1)"; then
-        echo >&2 "❌ Commit rejected — a markdownlint-cli2 options file is not allowed:"
-        printf '%s\n' "$problems" | sed 's/^/   /' >&2
-        echo >&2 "   Fix: keep only declarative options; custom rules, plugins and formatters would run code from the commit."
-        exit 1
-    fi
+	if ! command -v node >/dev/null 2>&1; then
+		echo >&2 "❌ $CHECK: node not found; it is needed to check ${cli2_configs[*]}; $NODE_HINT"
+		exit 1
+	fi
+	if ! problems="$(cd "$tree" && node "$lib_dir/$OPTIONS_VALIDATOR_NAME" --canonicalize "${cli2_configs[@]}" 2>&1)"; then
+		echo >&2 "❌ Commit rejected — a markdownlint-cli2 options file is not allowed:"
+		printf '%s\n' "$problems" | sed 's/^/   /' >&2
+		echo >&2 "   Fix: keep only declarative options; custom rules, plugins and formatters would run code from the commit."
+		exit 1
+	fi
 fi
 
 # The base sits where the repo sees it, so a repo config that extends
 # .githooks/lib/markdownlint.jsonc resolves in the temporary tree too.
 case "$lib_dir" in
-    "$top"/*)
-        mkdir -p "$tree/${lib_dir#"$top"/}"
-        cp "$lib_dir/$BASE_CONFIG_NAME" "$tree/${lib_dir#"$top"/}/$BASE_CONFIG_NAME"
-        ;;
+"$top"/*)
+	mkdir -p "$tree/${lib_dir#"$top"/}"
+	cp "$lib_dir/$BASE_CONFIG_NAME" "$tree/${lib_dir#"$top"/}/$BASE_CONFIG_NAME"
+	;;
 esac
 if [ "$has_root_rules" -eq 0 ]; then
-    cp "$lib_dir/$BASE_CONFIG_NAME" "$tree/$ROOT_RULES_FILE"
+	cp "$lib_dir/$BASE_CONFIG_NAME" "$tree/$ROOT_RULES_FILE"
 fi
 
 # ":" makes each argument a literal path, so a name with glob characters is
 # linted as itself; --no-globs stops a repo config from adding other files.
 args=()
 for path in "${files[@]}"; do
-    args+=(":$path")
+	args+=(":$path")
 done
 if ! report="$(cd "$tree" && "$LINTER" --no-globs "${args[@]}" 2>&1)"; then
-    echo >&2 "❌ Commit rejected — Markdown lint failed on the staged files:"
-    # Drop the banner lines; keep every finding and error.
-    printf '%s\n' "$report" | { grep -v -e '^markdownlint-cli2 v' -e '^Finding: ' -e '^Linting: ' || true; } | sed 's/^/   /' >&2
-    cat >&2 <<'GUIDANCE'
+	echo >&2 "❌ Commit rejected — Markdown lint failed on the staged files:"
+	# Drop the banner lines; keep every finding and error.
+	printf '%s\n' "$report" | { grep -v -e '^markdownlint-cli2 v' -e '^Finding: ' -e '^Linting: ' || true; } | sed 's/^/   /' >&2
+	cat >&2 <<'GUIDANCE'
    Fix: correct the lines above (markdownlint-cli2 --fix <file> repairs many),
    then stage the files again. To relax a rule for this repo, extend
    .githooks/lib/markdownlint.jsonc in a root .markdownlint.jsonc and write
    the reason next to the rule.
 GUIDANCE
-    exit 1
+	exit 1
 fi

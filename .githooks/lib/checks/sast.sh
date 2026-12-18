@@ -40,29 +40,29 @@ shift
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hook-sast.XXXXXX")"
 # Only the mktemp directory this run created, never a computed parent.
 cleanup() {
-    case "$tmp" in
-        */hook-sast.*) rm -rf -- "$tmp" ;;
-    esac
+	case "$tmp" in
+	*/hook-sast.*) rm -rf -- "$tmp" ;;
+	esac
 }
 trap cleanup EXIT
 paths_file="$tmp/paths"
 
 if ! range_changed_paths "$@" >"$paths_file"; then
-    echo >&2 "❌ $CHECK: cannot list the paths changed by the push (try git fetch)"
-    exit 1
+	echo >&2 "❌ $CHECK: cannot list the paths changed by the push (try git fetch)"
+	exit 1
 fi
 
 # Keep the scanned file types that still exist at the tip as regular files
 # (a deleted file has nothing left to scan; a symlink could point outside).
 targets=()
 while IFS= read -r -d '' path; do
-    [ -n "$path" ] || continue
-    name="${path##*/}"
-    case "$name" in
-        "$DOCKERFILE_PREFIX"*) ;;
-        *.*) has_extension "$name" "$SCANNED_EXTENSIONS" || continue ;;
-    esac
-    targets+=("$path")
+	[ -n "$path" ] || continue
+	name="${path##*/}"
+	case "$name" in
+	"$DOCKERFILE_PREFIX"*) ;;
+	*.*) has_extension "$name" "$SCANNED_EXTENSIONS" || continue ;;
+	esac
+	targets+=("$path")
 done <"$paths_file"
 [ "${#targets[@]}" -gt 0 ] || exit 0
 
@@ -75,10 +75,10 @@ mkdir "$tree"
 # semgrep needs to read a script's shebang.
 regular=()
 while IFS= read -r -d '' entry; do
-    mode="${entry%% *}"
-    case "$mode" in
-        100644 | 100755) regular+=("${entry#*$'\t'}") ;;
-    esac
+	mode="${entry%% *}"
+	case "$mode" in
+	100644 | 100755) regular+=("${entry#*$'\t'}") ;;
+	esac
 done < <(git --literal-pathspecs ls-tree -z "$tip" -- "${targets[@]}")
 [ "${#regular[@]}" -gt 0 ] || exit 0
 GIT_INDEX_FILE="$tmp/index" git read-tree "$tip"
@@ -87,55 +87,55 @@ printf '%s\0' "${regular[@]}" | GIT_INDEX_FILE="$tmp/index" git checkout-index -
 # such a copy gets the lower-case extension appended; findings then name
 # <path>.<ext>, which still points at the file.
 for path in "${regular[@]}"; do
-    name="${path##*/}"
-    [[ "$name" == *.* ]] || continue
-    lower="$(lower_extension "$name")"
-    [ "${name##*.}" != "$lower" ] || continue
-    if [ -e "$tree/$path.$lower" ]; then
-        echo >&2 "❌ $CHECK: cannot scan $path: $path.$lower exists too; rename one of them"
-        exit 1
-    fi
-    mv -- "$tree/$path" "$tree/$path.$lower"
+	name="${path##*/}"
+	[[ "$name" == *.* ]] || continue
+	lower="$(lower_extension "$name")"
+	[ "${name##*.}" != "$lower" ] || continue
+	if [ -e "$tree/$path.$lower" ]; then
+		echo >&2 "❌ $CHECK: cannot scan $path: $path.$lower exists too; rename one of them"
+		exit 1
+	fi
+	mv -- "$tree/$path" "$tree/$path.$lower"
 done
 
 # Each ignore pattern needs a reason on the line above it. ":include" would
 # pull in another file whose patterns carry no reason, so it is refused.
 if git cat-file -e "$tip:$IGNORE_FILE" 2>/dev/null; then
-    git cat-file blob "$tip:$IGNORE_FILE" >"$tree/$IGNORE_FILE"
-    missing="$(awk '
+	git cat-file blob "$tip:$IGNORE_FILE" >"$tree/$IGNORE_FILE"
+	missing="$(awk '
         /^[[:space:]]*$/ { reason = 0; next }
         /^[[:space:]]*#/ { reason = ($0 ~ /^[[:space:]]*#[[:space:]]*[^[:space:]]/); next }
         /^:/ || !reason { printf "%d ", NR }
         { reason = 0 }
     ' "$tree/$IGNORE_FILE")"
-    if [ -n "$missing" ]; then
-        echo >&2 "❌ Push rejected: $IGNORE_FILE at ${tip:0:12} skips paths without a reason (lines: ${missing% })"
-        echo >&2 "   Fix: put a '# why this path needs no scan' comment above each pattern; :include is not allowed."
-        exit 1
-    fi
+	if [ -n "$missing" ]; then
+		echo >&2 "❌ Push rejected: $IGNORE_FILE at ${tip:0:12} skips paths without a reason (lines: ${missing% })"
+		echo >&2 "   Fix: put a '# why this path needs no scan' comment above each pattern; :include is not allowed."
+		exit 1
+	fi
 fi
 
 # --emacs: one line per finding with the short rule id. The default text
 # report prefixes each id with the rules path and wraps it at the terminal
 # width, so a long checkout path splits the id across lines.
 run_semgrep() {
-    echo "pre-push: $SCANNER (vendored rules)"
-    (cd "$tree" && SEMGREP_SEND_METRICS=off SEMGREP_ENABLE_VERSION_CHECK=0 \
-        "$SCANNER" scan --config "$RULES_DIR" --metrics=off --disable-version-check \
-        --severity ERROR --error --quiet --emacs .)
+	echo "pre-push: $SCANNER (vendored rules)"
+	(cd "$tree" && SEMGREP_SEND_METRICS=off SEMGREP_ENABLE_VERSION_CHECK=0 \
+		"$SCANNER" scan --config "$RULES_DIR" --metrics=off --disable-version-check \
+		--severity ERROR --error --quiet --emacs .)
 }
 
 rc=0
 run_semgrep || rc=$?
 case "$rc" in
-    0) ;;
-    "$EXIT_FINDINGS")
-        echo >&2 "❌ Push rejected: static analysis found unsafe code at ${tip:0:12} (see above)"
-        echo >&2 "   Fix the findings as each message says; the rules are in .githooks/lib/semgrep/."
-        exit 1
-        ;;
-    *)
-        echo >&2 "❌ Push rejected: $SCANNER failed at ${tip:0:12} (exit $rc); a scanner error is not a pass"
-        exit 1
-        ;;
+0) ;;
+"$EXIT_FINDINGS")
+	echo >&2 "❌ Push rejected: static analysis found unsafe code at ${tip:0:12} (see above)"
+	echo >&2 "   Fix the findings as each message says; the rules are in .githooks/lib/semgrep/."
+	exit 1
+	;;
+*)
+	echo >&2 "❌ Push rejected: $SCANNER failed at ${tip:0:12} (exit $rc); a scanner error is not a pass"
+	exit 1
+	;;
 esac

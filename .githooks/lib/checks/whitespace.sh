@@ -18,11 +18,11 @@ index="${PROJECT_HOOK_INDEX_FILE:?whitespace.sh: run from the pre-commit hook}"
 # Exit status 2 means findings and anything else non-zero means git failed;
 # both block, so a broken check never reads as a clean change.
 if ! report="$(GIT_INDEX_FILE="$index" git diff --cached --check --no-color 2>&1)"; then
-    echo >&2 "❌ Commit rejected — whitespace errors or conflict markers in the staged change:"
-    printf '%s\n' "$report" | sed "s/^/$INDENT/" >&2
-    cat >&2 <<'GUIDANCE'
+	echo >&2 "❌ Commit rejected — whitespace errors or conflict markers in the staged change:"
+	printf '%s\n' "$report" | sed "s/^/$INDENT/" >&2
+	cat >&2 <<'GUIDANCE'
    Fix: resolve every conflict marker, remove the trailing whitespace or extra
    blank lines shown above, then stage the files again.
 GUIDANCE
-    exit 1
+	exit 1
 fi

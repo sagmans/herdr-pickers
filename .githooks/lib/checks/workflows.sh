@@ -46,7 +46,7 @@ TREE_GLOBS=('/.github/*' '*/action.yml' '*/action.yaml')
 # unscanned.
 SCAN_TRIGGERS=("${TREE_GLOBS[@]}")
 for config in "${ZIZMOR_REPO_CONFIGS[@]}" "${ACTIONLINT_REPO_CONFIGS[@]}"; do
-    SCAN_TRIGGERS+=("/$config")
+	SCAN_TRIGGERS+=("/$config")
 done
 
 tip="${1:?usage: workflows.sh <tip-sha> <rev-list args...>}"
@@ -55,12 +55,12 @@ shift
 rc=0
 range_touches "${SCAN_TRIGGERS[@]}" -- "$@" || rc=$?
 case "$rc" in
-    0) ;;
-    1) exit 0 ;;
-    *)
-        echo >&2 "❌ $CHECK: cannot list the paths changed by the push (try git fetch)"
-        exit 1
-        ;;
+0) ;;
+1) exit 0 ;;
+*)
+	echo >&2 "❌ $CHECK: cannot list the paths changed by the push (try git fetch)"
+	exit 1
+	;;
 esac
 
 require_tool "$CHECK" actionlint "$ACTIONLINT_MIN_VERSION" "$ACTIONLINT_HINT" actionlint -version
@@ -69,25 +69,25 @@ require_tool "$CHECK" zizmor "$ZIZMOR_MIN_VERSION" "$ZIZMOR_HINT" zizmor --versi
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hook-workflows.XXXXXX")"
 # Only the mktemp directory this run created, never a computed parent.
 cleanup() {
-    case "$tmp" in
-        */hook-workflows.*) rm -rf -- "$tmp" ;;
-    esac
+	case "$tmp" in
+	*/hook-workflows.*) rm -rf -- "$tmp" ;;
+	esac
 }
 trap cleanup EXIT
 
 # repo_config <name>... -- print the one tracked config of these names at
 # the tip, or nothing; two of them would leave it unclear which one applies.
 repo_config() {
-    local name found=''
-    for name in "$@"; do
-        git cat-file -e "$tip:$name" 2>/dev/null || continue
-        if [ -n "$found" ]; then
-            echo >&2 "❌ Push rejected: both $found and $name exist at ${tip:0:12}; keep one"
-            return 1
-        fi
-        found="$name"
-    done
-    printf '%s' "$found"
+	local name found=''
+	for name in "$@"; do
+		git cat-file -e "$tip:$name" 2>/dev/null || continue
+		if [ -n "$found" ]; then
+			echo >&2 "❌ Push rejected: both $found and $name exist at ${tip:0:12}; keep one"
+			return 1
+		fi
+		found="$name"
+	done
+	printf '%s' "$found"
 }
 
 # YAML features that could pull settings from elsewhere in the file and slip
@@ -98,7 +98,7 @@ YAML_INDIRECTION_RE='(^|[[:space:]:,[{-])[&*][A-Za-z0-9_]|<<[[:space:]]*:'
 # "rules:" block, a reason comment above each rule entry, and the pinning
 # rule present.
 zizmor_violations() {
-    awk -v required="$ZIZMOR_REQUIRED_RULE" -v indirection="$YAML_INDIRECTION_RE" '
+	awk -v required="$ZIZMOR_REQUIRED_RULE" -v indirection="$YAML_INDIRECTION_RE" '
         function indent_of(line) { match(line, /^ */); return RLENGTH }
         /^[[:space:]]*$/ { reason = 0; next }
         /^[[:space:]]*#/ { reason = ($0 ~ /^[[:space:]]*#[[:space:]]*[^[:space:]]/); next }
@@ -131,7 +131,7 @@ zizmor_violations() {
 # actionlint_violations <file> -- print one line per entry of an ignore:
 # list without a reason comment on the line above.
 actionlint_violations() {
-    awk -v indirection="$YAML_INDIRECTION_RE" '
+	awk -v indirection="$YAML_INDIRECTION_RE" '
         function indent_of(line) { match(line, /^ */); return RLENGTH }
         /^[[:space:]]*$/ { reason = 0; next }
         /^[[:space:]]*#/ { reason = ($0 ~ /^[[:space:]]*#[[:space:]]*[^[:space:]]/); next }
@@ -157,25 +157,25 @@ actionlint_violations() {
 # passed explicitly below.
 files=()
 while IFS= read -r -d '' entry; do
-    mode="${entry%% *}"
-    path="${entry#*$'\t'}"
-    case "$mode" in 100644 | 100755) ;; *) continue ;; esac
-    for config in "${ZIZMOR_REPO_CONFIGS[@]}" "${ACTIONLINT_REPO_CONFIGS[@]}"; do
-        [ "$path" = "$config" ] && continue 2
-    done
-    for glob in "${TREE_GLOBS[@]}"; do
-        # shellcheck disable=SC2053  # the glob must match as a pattern
-        if [[ "/$path" == $glob ]]; then
-            files+=("$path")
-            break
-        fi
-    done
+	mode="${entry%% *}"
+	path="${entry#*$'\t'}"
+	case "$mode" in 100644 | 100755) ;; *) continue ;; esac
+	for config in "${ZIZMOR_REPO_CONFIGS[@]}" "${ACTIONLINT_REPO_CONFIGS[@]}"; do
+		[ "$path" = "$config" ] && continue 2
+	done
+	for glob in "${TREE_GLOBS[@]}"; do
+		# shellcheck disable=SC2053  # the glob must match as a pattern
+		if [[ "/$path" == $glob ]]; then
+			files+=("$path")
+			break
+		fi
+	done
 done < <(git ls-tree -r -z "$tip")
 tree="$tmp/tree"
 mkdir "$tree"
 if [ "${#files[@]}" -gt 0 ]; then
-    GIT_INDEX_FILE="$tmp/index" git read-tree "$tip"
-    printf '%s\0' "${files[@]}" | GIT_INDEX_FILE="$tmp/index" git checkout-index -z --stdin --prefix="$tree/"
+	GIT_INDEX_FILE="$tmp/index" git read-tree "$tip"
+	printf '%s\0' "${files[@]}" | GIT_INDEX_FILE="$tmp/index" git checkout-index -z --stdin --prefix="$tree/"
 fi
 # actionlint finds the project root, and with it local actions, by .git; an
 # empty template keeps the user's init hooks out.
@@ -185,58 +185,58 @@ zizmor_config="$ZIZMOR_BASE_CONFIG"
 actionlint_config="$ACTIONLINT_BASE_CONFIG"
 name="$(repo_config "${ZIZMOR_REPO_CONFIGS[@]}")" || exit 1
 if [ -n "$name" ]; then
-    git cat-file blob "$tip:$name" >"$tmp/zizmor.yml"
-    problems="$(zizmor_violations "$tmp/zizmor.yml")"
-    if [ -n "$problems" ]; then
-        echo >&2 "❌ Push rejected: $name at ${tip:0:12} relaxes zizmor without a reason:"
-        printf '%s\n' "$problems" | sed 's/^/   /' >&2
-        exit 1
-    fi
-    zizmor_config="$tmp/zizmor.yml"
+	git cat-file blob "$tip:$name" >"$tmp/zizmor.yml"
+	problems="$(zizmor_violations "$tmp/zizmor.yml")"
+	if [ -n "$problems" ]; then
+		echo >&2 "❌ Push rejected: $name at ${tip:0:12} relaxes zizmor without a reason:"
+		printf '%s\n' "$problems" | sed 's/^/   /' >&2
+		exit 1
+	fi
+	zizmor_config="$tmp/zizmor.yml"
 fi
 name="$(repo_config "${ACTIONLINT_REPO_CONFIGS[@]}")" || exit 1
 if [ -n "$name" ]; then
-    git cat-file blob "$tip:$name" >"$tmp/actionlint.yaml"
-    problems="$(actionlint_violations "$tmp/actionlint.yaml")"
-    if [ -n "$problems" ]; then
-        echo >&2 "❌ Push rejected: $name at ${tip:0:12} relaxes actionlint without a reason:"
-        printf '%s\n' "$problems" | sed 's/^/   /' >&2
-        exit 1
-    fi
-    actionlint_config="$tmp/actionlint.yaml"
+	git cat-file blob "$tip:$name" >"$tmp/actionlint.yaml"
+	problems="$(actionlint_violations "$tmp/actionlint.yaml")"
+	if [ -n "$problems" ]; then
+		echo >&2 "❌ Push rejected: $name at ${tip:0:12} relaxes actionlint without a reason:"
+		printf '%s\n' "$problems" | sed 's/^/   /' >&2
+		exit 1
+	fi
+	actionlint_config="$tmp/actionlint.yaml"
 fi
 
 workflows=()
 actions=0
 for path in ${files[@]+"${files[@]}"}; do
-    case "$path" in
-        "$WORKFLOW_DIR"/*.yml | "$WORKFLOW_DIR"/*.yaml) workflows+=("$path") ;;
-        action.yml | action.yaml | */action.yml | */action.yaml) actions=$((actions + 1)) ;;
-    esac
+	case "$path" in
+	"$WORKFLOW_DIR"/*.yml | "$WORKFLOW_DIR"/*.yaml) workflows+=("$path") ;;
+	action.yml | action.yaml | */action.yml | */action.yaml) actions=$((actions + 1)) ;;
+	esac
 done
 
 # Both scanners run even when the first fails, so one push shows every
 # finding instead of one tool's at a time.
 scan_workflows() {
-    local status=0
-    cd "$tree" || return 1
-    # A push that deletes the last workflow leaves nothing to scan, and
-    # zizmor treats an empty input as an error.
-    if [ "${#workflows[@]}" -eq 0 ] && [ "$actions" -eq 0 ]; then
-        echo "pre-push: $CHECK: no workflows or actions left at ${tip:0:12}"
-        return 0
-    fi
-    if [ "${#workflows[@]}" -gt 0 ]; then
-        echo "pre-push: actionlint"
-        actionlint -config-file "$actionlint_config" "${workflows[@]}" || status=1
-    fi
-    echo "pre-push: zizmor"
-    zizmor --offline --no-progress --quiet "--persona=$ZIZMOR_PERSONA" --config "$zizmor_config" . || status=1
-    return "$status"
+	local status=0
+	cd "$tree" || return 1
+	# A push that deletes the last workflow leaves nothing to scan, and
+	# zizmor treats an empty input as an error.
+	if [ "${#workflows[@]}" -eq 0 ] && [ "$actions" -eq 0 ]; then
+		echo "pre-push: $CHECK: no workflows or actions left at ${tip:0:12}"
+		return 0
+	fi
+	if [ "${#workflows[@]}" -gt 0 ]; then
+		echo "pre-push: actionlint"
+		actionlint -config-file "$actionlint_config" "${workflows[@]}" || status=1
+	fi
+	echo "pre-push: zizmor"
+	zizmor --offline --no-progress --quiet "--persona=$ZIZMOR_PERSONA" --config "$zizmor_config" . || status=1
+	return "$status"
 }
 
 if ! (scan_workflows); then
-    echo >&2 "❌ Push rejected: GitHub workflow scan found problems at ${tip:0:12} (see above)"
-    echo >&2 "   Fix the findings; pin every action to a full commit SHA (uses: owner/repo@<sha> # vX.Y.Z)."
-    exit 1
+	echo >&2 "❌ Push rejected: GitHub workflow scan found problems at ${tip:0:12} (see above)"
+	echo >&2 "   Fix the findings; pin every action to a full commit SHA (uses: owner/repo@<sha> # vX.Y.Z)."
+	exit 1
 fi

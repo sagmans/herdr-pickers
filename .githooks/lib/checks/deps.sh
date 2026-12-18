@@ -39,12 +39,12 @@ SCANNER_TIMEOUT_SECONDS=120
 SCANNER_FLAGS=(--no-call-analysis=all)
 # Lockfile names osv-scanner reads, matched at any depth.
 LOCKFILES=(
-    package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock
-    Cargo.lock go.mod
-    poetry.lock Pipfile.lock pdm.lock uv.lock requirements.txt
-    Gemfile.lock gems.locked composer.lock pubspec.lock mix.lock
-    gradle.lockfile buildscript-gradle.lockfile pom.xml packages.lock.json
-    conan.lock renv.lock
+	package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock
+	Cargo.lock go.mod
+	poetry.lock Pipfile.lock pdm.lock uv.lock requirements.txt
+	Gemfile.lock gems.locked composer.lock pubspec.lock mix.lock
+	gradle.lockfile buildscript-gradle.lockfile pom.xml packages.lock.json
+	conan.lock renv.lock
 )
 IGNORE_FILE=osv-scanner.toml
 # osv-scanner exit codes (see `osv-scanner --help` and its docs).
@@ -58,9 +58,9 @@ shift
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hook-deps.XXXXXX")"
 # Only the mktemp directory this run created, never a computed parent.
 cleanup() {
-    case "$tmp" in
-        */hook-deps.*) rm -rf -- "$tmp" ;;
-    esac
+	case "$tmp" in
+	*/hook-deps.*) rm -rf -- "$tmp" ;;
+	esac
 }
 trap cleanup EXIT
 
@@ -69,15 +69,15 @@ trap cleanup EXIT
 # Lockfiles may refer to sibling files (requirements.txt -r, parent poms), so
 # the whole tree is copied, not only the lockfiles.
 copy_tree() {
-    local commit="$1" dir="$2" entry
-    mkdir "$dir"
-    GIT_INDEX_FILE="$tmp/index" git read-tree "$commit"
-    while IFS= read -r -d '' entry; do
-        case "${entry%% *}" in
-            100644 | 100755) printf '%s\0' "${entry#*$'\t'}" ;;
-        esac
-    done < <(git ls-tree -r -z "$commit") |
-        GIT_INDEX_FILE="$tmp/index" git checkout-index -z --stdin --prefix="$dir/"
+	local commit="$1" dir="$2" entry
+	mkdir "$dir"
+	GIT_INDEX_FILE="$tmp/index" git read-tree "$commit"
+	while IFS= read -r -d '' entry; do
+		case "${entry%% *}" in
+		100644 | 100755) printf '%s\0' "${entry#*$'\t'}" ;;
+		esac
+	done < <(git ls-tree -r -z "$commit") |
+		GIT_INDEX_FILE="$tmp/index" git checkout-index -z --stdin --prefix="$dir/"
 }
 
 # scan_copy <dir> -- run the scanner on the copy, given by its full path.
@@ -89,27 +89,27 @@ copy_tree() {
 # osv-scanner takes osv-scanner.toml only from next to each lockfile, so an
 # untracked one in the working directory still cannot hide an advisory.
 scan_copy() {
-    run_with_timeout "$SCANNER_TIMEOUT_SECONDS" "$SCANNER" scan source -r "$1" "${SCANNER_FLAGS[@]}"
+	run_with_timeout "$SCANNER_TIMEOUT_SECONDS" "$SCANNER" scan source -r "$1" "${SCANNER_FLAGS[@]}"
 }
 
 lock_globs=()
 for name in "${LOCKFILES[@]}"; do
-    lock_globs+=("*/$name")
+	lock_globs+=("*/$name")
 done
 
 # tree_paths <commit> <basename>... -- print each path in the commit's tree
 # whose file name is one of the names, at any depth.
 tree_paths() {
-    local commit="$1" path name
-    shift
-    while IFS= read -r -d '' path; do
-        for name in "$@"; do
-            if [ "${path##*/}" = "$name" ]; then
-                printf '%s\n' "$path"
-                break
-            fi
-        done
-    done < <(git ls-tree -r -z --name-only "$commit")
+	local commit="$1" path name
+	shift
+	while IFS= read -r -d '' path; do
+		for name in "$@"; do
+			if [ "${path##*/}" = "$name" ]; then
+				printf '%s\n' "$path"
+				break
+			fi
+		done
+	done < <(git ls-tree -r -z --name-only "$commit")
 }
 
 # ignore_violations <commit> -- print one line per osv-scanner.toml entry that
@@ -117,10 +117,10 @@ tree_paths() {
 # entries count only when they ignore something; license overrides hide no
 # advisory.
 ignore_violations() {
-    local commit="$1" path
-    while IFS= read -r path; do
-        [ -n "$path" ] || continue
-        git show "$commit:$path" | awk -v file="$path" '
+	local commit="$1" path
+	while IFS= read -r path; do
+		[ -n "$path" ] || continue
+		git show "$commit:$path" | awk -v file="$path" '
             function flush() {
                 if (kind != "" && (kind == "IgnoredVulns" || ignores)) {
                     missing = ""
@@ -151,70 +151,70 @@ ignore_violations() {
             kind != "" && /(^|[.[:space:]])ignore[[:space:]]*=[[:space:]]*true/ { ignores = 1 }
             END { flush() }
         '
-    done < <(tree_paths "$commit" "$IGNORE_FILE")
+	done < <(tree_paths "$commit" "$IGNORE_FILE")
 }
 
 commits="$(git rev-list "$@")" || {
-    echo >&2 "❌ $CHECK: cannot list the pushed commits (try git fetch)"
-    exit 1
+	echo >&2 "❌ $CHECK: cannot list the pushed commits (try git fetch)"
+	exit 1
 }
 targets=()
 for commit in $commits; do
-    rc=0
-    range_touches "${lock_globs[@]}" -- -n 1 "$commit" || rc=$?
-    case "$rc" in
-        0) targets+=("$commit") ;;
-        1) ;;
-        *)
-            echo >&2 "❌ $CHECK: cannot list the paths changed by ${commit:0:12}"
-            exit 1
-            ;;
-    esac
+	rc=0
+	range_touches "${lock_globs[@]}" -- -n 1 "$commit" || rc=$?
+	case "$rc" in
+	0) targets+=("$commit") ;;
+	1) ;;
+	*)
+		echo >&2 "❌ $CHECK: cannot list the paths changed by ${commit:0:12}"
+		exit 1
+		;;
+	esac
 done
 [ "${#targets[@]}" -gt 0 ] || targets=("$tip")
 
 scanner_ready=0
 for target in "${targets[@]}"; do
-    [ -n "$(tree_paths "$target" "${LOCKFILES[@]}")" ] || continue
+	[ -n "$(tree_paths "$target" "${LOCKFILES[@]}")" ] || continue
 
-    violations="$(ignore_violations "$target")"
-    if [ -n "$violations" ]; then
-        echo >&2 "❌ Push rejected: $IGNORE_FILE at ${target:0:12} ignores vulnerabilities without a reason and an end date:"
-        printf '%s\n' "$violations" | sed 's/^/   /' >&2
-        echo >&2 "   Fix: give each entry reason = \"...\" and ignoreUntil (IgnoredVulns) or effectiveUntil (PackageOverrides)."
-        exit 1
-    fi
+	violations="$(ignore_violations "$target")"
+	if [ -n "$violations" ]; then
+		echo >&2 "❌ Push rejected: $IGNORE_FILE at ${target:0:12} ignores vulnerabilities without a reason and an end date:"
+		printf '%s\n' "$violations" | sed 's/^/   /' >&2
+		echo >&2 "   Fix: give each entry reason = \"...\" and ignoreUntil (IgnoredVulns) or effectiveUntil (PackageOverrides)."
+		exit 1
+	fi
 
-    if [ "$scanner_ready" -eq 0 ]; then
-        require_tool "$CHECK" "$SCANNER" "$SCANNER_MIN_VERSION" "$INSTALL_HINT" "$SCANNER" --version
-        scanner_ready=1
-    fi
-    echo "pre-push: $SCANNER at ${target:0:12}"
-    copy="$tmp/${target:0:12}"
-    copy_tree "$target" "$copy"
-    rc=0
-    scan_copy "$copy" || rc=$?
-    case "$copy" in
-        "$tmp"/*) rm -rf -- "$copy" ;;
-    esac
-    case "$rc" in
-        0) ;;
-        "$EXIT_FINDINGS")
-            echo >&2 "❌ Push rejected: known vulnerabilities in the dependencies at ${target:0:12} (see above)"
-            echo >&2 "   Fix: upgrade to a fixed version. Ignore an advisory only in $IGNORE_FILE with reason and ignoreUntil."
-            exit 1
-            ;;
-        "$EXIT_TIMEOUT")
-            echo >&2 "❌ Push rejected: $SCANNER did not finish within ${SCANNER_TIMEOUT_SECONDS}s at ${target:0:12}; check the network and push again"
-            exit 1
-            ;;
-        "$EXIT_NO_PACKAGES")
-            echo >&2 "❌ Push rejected: $SCANNER read no packages at ${target:0:12}; a lockfile is empty or cannot be parsed (see above)"
-            exit 1
-            ;;
-        *)
-            echo >&2 "❌ Push rejected: $SCANNER failed at ${target:0:12} (exit $rc); a network or scanner error is not a pass"
-            exit 1
-            ;;
-    esac
+	if [ "$scanner_ready" -eq 0 ]; then
+		require_tool "$CHECK" "$SCANNER" "$SCANNER_MIN_VERSION" "$INSTALL_HINT" "$SCANNER" --version
+		scanner_ready=1
+	fi
+	echo "pre-push: $SCANNER at ${target:0:12}"
+	copy="$tmp/${target:0:12}"
+	copy_tree "$target" "$copy"
+	rc=0
+	scan_copy "$copy" || rc=$?
+	case "$copy" in
+	"$tmp"/*) rm -rf -- "$copy" ;;
+	esac
+	case "$rc" in
+	0) ;;
+	"$EXIT_FINDINGS")
+		echo >&2 "❌ Push rejected: known vulnerabilities in the dependencies at ${target:0:12} (see above)"
+		echo >&2 "   Fix: upgrade to a fixed version. Ignore an advisory only in $IGNORE_FILE with reason and ignoreUntil."
+		exit 1
+		;;
+	"$EXIT_TIMEOUT")
+		echo >&2 "❌ Push rejected: $SCANNER did not finish within ${SCANNER_TIMEOUT_SECONDS}s at ${target:0:12}; check the network and push again"
+		exit 1
+		;;
+	"$EXIT_NO_PACKAGES")
+		echo >&2 "❌ Push rejected: $SCANNER read no packages at ${target:0:12}; a lockfile is empty or cannot be parsed (see above)"
+		exit 1
+		;;
+	*)
+		echo >&2 "❌ Push rejected: $SCANNER failed at ${target:0:12} (exit $rc); a network or scanner error is not a pass"
+		exit 1
+		;;
+	esac
 done
