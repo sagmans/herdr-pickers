@@ -19,17 +19,24 @@ readonly -a CONTROL_FILES=(
 	'bun.lock'
 	'mise.toml'
 	"$RUN_TOOL_REL"
+	"$HELPERS_REL"
 )
 
 top=$(cd -- "$(git rev-parse --show-toplevel)" && pwd -P)
 cd -- "$top"
 
+is_control_file() {
+	local path="$1" ctrl
+	for ctrl in "${CONTROL_FILES[@]}"; do
+		[ "$path" = "$ctrl" ] && return 0
+	done
+	return 1
+}
+
 is_typecheck_trigger() {
 	case "$1" in
-	*.ts | *.tsx | *.mts | *.cts | tsconfig.json | package.json | bun.lock | mise.toml | "$RUN_TOOL_REL" | "$HELPERS_REL")
-		return 0
-		;;
-	*) return 1 ;;
+	*.ts | *.tsx | *.mts | *.cts) return 0 ;;
+	*) is_control_file "$1" ;;
 	esac
 }
 
@@ -58,14 +65,17 @@ while IFS= read -r -d '' path; do
 done <"$changed_raw"
 [ "$triggered" -eq 1 ] || exit 0
 
-# Verify regular non-symlink modes for control files and TypeScript sources before checkout.
+# Verify regular non-symlink non-empty control files and TypeScript sources in one index pass.
 raw_index="$scratch/raw-index"
 regular_list="$scratch/regular-files"
 staged_git ls-files --stage -z >"$raw_index"
 : >"$regular_list"
+seen_controls='|'
+found_controls=0
 while IFS= read -r -d '' entry; do
-	mode="${entry%% *}"
+	meta="${entry%%$'\t'*}"
 	path="${entry#*$'\t'}"
+	read -r mode oid _ <<<"$meta"
 	case "$path" in
 	node_modules | node_modules/*)
 		echo "pre-commit: tracked node_modules path is not allowed: $path" >&2
@@ -81,24 +91,28 @@ while IFS= read -r -d '' entry; do
 			;;
 		esac
 	fi
+	if is_control_file "$path"; then
+		if [ "$(staged_git cat-file -s "$oid")" -eq 0 ]; then
+			echo "pre-commit: staged control file is empty: $path" >&2
+			exit 1
+		fi
+		case "$seen_controls" in
+		*"|$path|"*) ;;
+		*)
+			seen_controls+="$path|"
+			found_controls=$((found_controls + 1))
+			;;
+		esac
+	fi
 	case "$REGULAR_MODES" in
 	*" $mode "*) printf '%s\0' "$path" >>"$regular_list" ;;
 	esac
 done <"$raw_index"
 
-for req in "${CONTROL_FILES[@]}" "$HELPERS_REL"; do
-	case "$(staged_git ls-files -s -- "$req")" in
-	100644\ * | 100755\ *) ;;
-	*)
-		echo "pre-commit: required control file missing or non-regular in index: $req" >&2
-		exit 1
-		;;
-	esac
-	if [ "$(staged_git cat-file -s ":$req")" -eq 0 ]; then
-		echo "pre-commit: staged control file is empty: $req" >&2
-		exit 1
-	fi
-done
+[ "$found_controls" -eq "${#CONTROL_FILES[@]}" ] || {
+	echo "pre-commit: required control file missing in staged index" >&2
+	exit 1
+}
 
 tree="$scratch/tree"
 mkdir -- "$tree"
