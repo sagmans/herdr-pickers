@@ -21,7 +21,11 @@ lib_dir="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 CHECK=complexity
 SCANNER=lizard
-SCANNER_MIN_VERSION=1.24.1
+# 1.24.3 is the first release that tracks ternary depth instead of treating a
+# ternary colon as a TypeScript type annotation in JS/TS/JSX/TSX; older releases
+# let `<` inside a nested ternary consume to EOF (even with `;`) or swallow
+# through the next `{` when `;` is omitted (upstream #523).
+SCANNER_MIN_VERSION=1.24.3
 INSTALL_HINT='install lizard (https://github.com/terryyin/lizard), e.g. mise use -g pipx:lizard or uv tool install lizard'
 # Cyclomatic complexity: lizard's own default warning level.
 MAX_CCN=15
