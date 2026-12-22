@@ -1,0 +1,16 @@
+# Base Taplo config for the generic pre-commit TOML check
+# (lib/checks/toml.sh). Copied from the shared hook template.
+# Used when the repository has no root .taplo.toml or taplo.toml. A
+# repository config must carry a "# reason" comment above each rule or
+# setting and avoid remote schema lookups.
+[formatting]
+# Two spaces keeps nested tables readable in line-wrapped diffs.
+indent_string = "  "
+# LF line endings match git config and Unix tooling.
+crlf = false
+# POSIX text files always terminate with a single newline.
+trailing_newline = true
+# Avoid re-indenting unrelated keys when one entry changes length.
+align_entries = false
+# Keep logical/commented key order instead of sorting alphabetically.
+reorder_keys = false

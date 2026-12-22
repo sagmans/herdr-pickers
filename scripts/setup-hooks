@@ -11,7 +11,7 @@ HOOKS_DIR=.githooks
 HOOK_NAMES='pre-commit pre-merge-commit prepare-commit-msg commit-msg pre-push'
 # Scanners the generic checks call; each check blocks when it needs a missing
 # one, so warn now instead of at the first commit or push that needs it.
-SCANNERS='gitleaks markdownlint-cli2 actionlint zizmor osv-scanner semgrep lizard'
+SCANNERS='gitleaks markdownlint-cli2 yamllint taplo actionlint zizmor osv-scanner semgrep bandit lizard jscpd'
 
 top=$(git rev-parse --show-toplevel)
 cd "$top"

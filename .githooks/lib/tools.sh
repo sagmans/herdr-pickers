@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # Shared helpers for the generic checks that call an external scanner
-# (markdownlint-cli2, actionlint, zizmor, osv-scanner, semgrep). Copied from
-# the shared hook template.
+# (markdownlint-cli2, yamllint, taplo, actionlint, zizmor, osv-scanner,
+# semgrep, bandit, lizard, jscpd). Copied from the shared hook template.
 # Every such check must fail closed in the same way: a missing or too old
 # binary blocks with an install hint, because a scan that did not run is not
 # a scan that passed. Keeping that logic here stops each check from growing
@@ -116,4 +116,81 @@ range_touches() {
 	*/hook-paths.*) rm -f -- "$list" ;;
 	esac
 	return "$rc"
+}
+
+# YAML anchors, aliases, and merge keys that could smuggle unreviewed settings
+# past line-oriented config validators (shared by yaml.sh and workflows.sh).
+# shellcheck disable=SC2034  # sourced by check scripts
+YAML_INDIRECTION_RE='(^|[[:space:]:,[{-])[&*][A-Za-z0-9_]|<<[[:space:]]*:'
+
+# File extensions parsed by code-level pre-push scanners (shared by
+# complexity.sh and duplication.sh).
+# shellcheck disable=SC2034  # sourced by check scripts
+SCANNED_EXTENSIONS=' c h cc cpp cxx hh hpp hxx m mm java cs js jsx mjs cjs ts tsx py rb php swift scala go lua rs kt kts sol erl zig vue pl pm r gd f90 f95 f03 '
+
+# load_reasoned_kv_file <tip> <override_file> <allowed_keys> <unknown_hint> <reason_hint> <value_cb>
+# Read a tracked regular `key=value` / `key_reason=<why>` override file from
+# <tip>, invoke `<value_cb> <key> <value> <override_file> <lineno>` per value,
+# and fail closed if the override is a symlink, contains unknown keys, or lacks
+# a non-blank `<key>_reason` line.
+# shellcheck disable=SC2329  # Sourced by pre-push check scripts.
+load_reasoned_kv_file() {
+	local tip="$1" override_file="$2" allowed_keys="$3" unknown_hint="$4" reason_hint="$5" value_cb="$6"
+	local entry ov_mode reasons=' ' values=' ' lineno=0 line key value
+	if ! entry="$(git ls-tree -z "$tip" -- "$override_file")" || [ -z "$entry" ]; then
+		return 0
+	fi
+	ov_mode="${entry%% *}"
+	case " $ov_mode " in
+	' 100644 ' | ' 100755 ') ;;
+	*)
+		echo >&2 "❌ Push rejected: $override_file at ${tip:0:12} is not a regular file (mode $ov_mode)"
+		exit 1
+		;;
+	esac
+	while IFS= read -r line || [ -n "$line" ]; do
+		lineno=$((lineno + 1))
+		[[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+		if ! [[ "$line" =~ ^([a-z]+)(_reason)?=(.*)$ ]] || [[ "$allowed_keys" != *" ${BASH_REMATCH[1]} "* ]]; then
+			echo >&2 "❌ Push rejected: $override_file:$lineno: $unknown_hint"
+			exit 1
+		fi
+		key="${BASH_REMATCH[1]}"
+		value="${BASH_REMATCH[3]}"
+		if [ -n "${BASH_REMATCH[2]}" ]; then
+			[[ "$value" =~ [^[:space:]] ]] && reasons+="$key "
+			continue
+		fi
+		"$value_cb" "$key" "$value" "$override_file" "$lineno"
+		values+="$key "
+	done < <(git cat-file blob "$tip:$override_file")
+	for key in $values; do
+		if [[ "$reasons" != *" $key "* ]]; then
+			echo >&2 "❌ Push rejected: $override_file sets $key without a reason"
+			echo >&2 "   Fix: add a line ${key}_reason=${reason_hint}."
+			exit 1
+		fi
+	done
+}
+
+# export_tip_lower_files <check> <index_file> <dest_dir> <files...>
+# Check out <files...> from <index_file> into <dest_dir> and rename uppercase
+# extensions to lowercase (refusing case collisions).
+# shellcheck disable=SC2329  # Sourced by pre-push check scripts.
+export_tip_lower_files() {
+	local check="$1" index_file="$2" dest="$3" path name lower
+	shift 3
+	[ "$#" -gt 0 ] || return 0
+	mkdir -p "$dest"
+	printf '%s\0' "$@" | GIT_INDEX_FILE="$index_file" git checkout-index -f -z --stdin --prefix="$dest/"
+	for path in "$@"; do
+		name="${path##*/}"
+		lower="$(lower_extension "$name")"
+		[ "${name##*.}" != "$lower" ] || continue
+		if [ -e "$dest/$path.$lower" ]; then
+			echo >&2 "❌ $check: cannot scan $path: $path.$lower exists too; rename one of them"
+			exit 1
+		fi
+		mv -- "$dest/$path" "$dest/$path.$lower"
+	done
 }

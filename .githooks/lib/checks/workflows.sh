@@ -14,8 +14,8 @@
 # tracked repo config at the tip replaces one only when each relaxation has a
 # reason comment above it.
 # zizmor runs offline: online audits need a GitHub token and the network, and
-# a push gate must not depend on either. Persona "regular" keeps false
-# positives low; every severity blocks.
+# a push gate must not depend on either. Persona "pedantic" surfaces every
+# workflow hardening finding; every severity blocks.
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ ZIZMOR_MIN_VERSION=1.14.1
 ACTIONLINT_HINT='install actionlint (https://github.com/rhysd/actionlint), e.g. mise use -g actionlint or brew install actionlint'
 ZIZMOR_HINT='install zizmor (https://docs.zizmor.sh), e.g. mise use -g zizmor or brew install zizmor'
 WORKFLOW_DIR=.github/workflows
-ZIZMOR_PERSONA=regular
+ZIZMOR_PERSONA=pedantic
 # Tracked repo configs that may replace a base config, read from the tip.
 ZIZMOR_REPO_CONFIGS=(zizmor.yml zizmor.yaml .github/zizmor.yml .github/zizmor.yaml)
 ZIZMOR_BASE_CONFIG="$lib_dir/zizmor.yml"
@@ -89,10 +89,6 @@ repo_config() {
 	done
 	printf '%s' "$found"
 }
-
-# YAML features that could pull settings from elsewhere in the file and slip
-# past the line checks below: anchors, aliases and merge keys.
-YAML_INDIRECTION_RE='(^|[[:space:]:,[{-])[&*][A-Za-z0-9_]|<<[[:space:]]*:'
 
 # zizmor_violations <file> -- print one line per problem: only a top-level
 # "rules:" block, a reason comment above each rule entry, and the pinning

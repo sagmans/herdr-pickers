@@ -1,0 +1,27 @@
+{
+  "minLines": 10,
+  "minTokens": 70,
+  "threshold": 0,
+  "gitignore": false,
+  "reporters": ["console"],
+  "ignore": [
+    "**/.githooks/**",
+    "**/templates/githooks/**",
+    "**/templates/scripts/setup-hooks",
+    "**/skills/project-git-hooks/assets/**",
+    "**/tests/semgrep/**",
+    "**/node_modules/**",
+    "**/vendor/**",
+    "**/fixture/**",
+    "**/fixtures/**",
+    "**/testdata/**",
+    "**/__fixtures__/**",
+    "**/package-lock.json",
+    "**/pnpm-lock.yaml",
+    "**/yarn.lock",
+    "**/bun.lock",
+    "**/Cargo.lock",
+    "**/uv.lock",
+    "**/poetry.lock"
+  ]
+}

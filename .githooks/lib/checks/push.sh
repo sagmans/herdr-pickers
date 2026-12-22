@@ -5,8 +5,10 @@
 # for (lib/convention.sh, the same rules, plus no fixup!/squash!/amend!/WIP
 # subjects), and no secrets. Then the scanners judge the pushed range: workflows at the tip
 # (workflows.sh), dependencies at each lockfile change or the tip (deps.sh),
-# changed source files with static analysis at the tip (sast.sh), and the
-# complexity of the functions the push changes (complexity.sh). This
+# changed source files with static analysis at the tip (sast.sh), Python
+# security analysis at the tip (python-sast.sh), the complexity of the
+# functions the push changes (complexity.sh), and copy-paste duplication across
+# tracked sources (duplication.sh). This
 # is the last check before code leaves the machine, and it also catches
 # commits that were made with hooks off or reworded later.
 # Reads git's pre-push ref lines on stdin; $1 is the remote name.
@@ -107,7 +109,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	"$checks_dir/workflows.sh" "$tip" "${rev_args[@]}" </dev/null || exit 1
 	"$checks_dir/deps.sh" "$tip" "${rev_args[@]}" </dev/null || exit 1
 	"$checks_dir/sast.sh" "$tip" "${rev_args[@]}" </dev/null || exit 1
+	"$checks_dir/python-sast.sh" "$tip" "${rev_args[@]}" </dev/null || exit 1
 	"$checks_dir/complexity.sh" "$tip" "${rev_args[@]}" </dev/null || exit 1
+	"$checks_dir/duplication.sh" "$tip" "${rev_args[@]}" </dev/null || exit 1
 done
 
 exit 0

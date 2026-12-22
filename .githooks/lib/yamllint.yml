@@ -1,0 +1,15 @@
+# Base yamllint config for the generic pre-commit YAML check
+# (lib/checks/yaml.sh). Copied from the shared hook template.
+# Used when the repository has no root .yamllint, .yamllint.yml, or
+# .yamllint.yaml. A repository config must carry a "# reason" comment above
+# each rule and avoid anchors, aliases, merge keys, and external extends.
+extends: default
+
+rules:
+  # GitHub workflows, Semgrep rules, and YAML configs routinely omit "---".
+  document-start: disable
+  # Long URLs, regexes, and inline shell snippets in YAML cannot wrap cleanly.
+  line-length: disable
+  # GitHub Actions uses "on:" as a workflow trigger key; only check truthy values.
+  truthy:
+    check-keys: false

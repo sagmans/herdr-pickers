@@ -37,8 +37,6 @@ MAX_RECORD_LINES=200
 MAX_ERROR_CHARS=300
 # Keys the override file may set; each needs a matching <key>_reason line.
 OVERRIDE_KEYS=' ccn length '
-# File types lizard parses; other files are skipped before blame runs.
-SCANNED_EXTENSIONS=' c h cc cpp cxx hh hpp hxx m mm java cs js jsx mjs cjs ts tsx py rb php swift scala go lua rs kt kts sol erl zig vue pl pm r gd f90 f95 f03 '
 # --root: the first commit of a new history counts as written by the push.
 # Empty --ignore-revs-file: a repo blame config must not hide pushed commits.
 BLAME_ARGS=(--line-porcelain --root --ignore-revs-file=)
@@ -81,41 +79,20 @@ require_tool "$CHECK" "$SCANNER" "$SCANNER_MIN_VERSION" "$INSTALL_HINT" "$SCANNE
 # The override is read from the tip, the state the remote will hold.
 max_ccn="$MAX_CCN"
 max_length="$MAX_LENGTH"
-if git cat-file -e "$tip:$OVERRIDE_FILE" 2>/dev/null; then
-	reasons=' '
-	values=' '
-	lineno=0
-	while IFS= read -r line || [ -n "$line" ]; do
-		lineno=$((lineno + 1))
-		[[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
-		if ! [[ "$line" =~ ^([a-z]+)(_reason)?=(.*)$ ]] || [[ "$OVERRIDE_KEYS" != *" ${BASH_REMATCH[1]} "* ]]; then
-			echo >&2 "❌ Push rejected: $OVERRIDE_FILE:$lineno: unknown setting; allowed: ccn, length and <key>_reason"
-			exit 1
-		fi
-		key="${BASH_REMATCH[1]}"
-		value="${BASH_REMATCH[3]}"
-		if [ -n "${BASH_REMATCH[2]}" ]; then
-			[[ "$value" =~ [^[:space:]] ]] && reasons+="$key "
-			continue
-		fi
-		if ! [[ "$value" =~ ^[1-9][0-9]{0,3}$ ]]; then
-			echo >&2 "❌ Push rejected: $OVERRIDE_FILE:$lineno: $key must be a whole number from 1 to 9999"
-			exit 1
-		fi
-		values+="$key "
-		case "$key" in
-		ccn) max_ccn="$value" ;;
-		length) max_length="$value" ;;
-		esac
-	done < <(git cat-file blob "$tip:$OVERRIDE_FILE")
-	for key in $values; do
-		if [[ "$reasons" != *" $key "* ]]; then
-			echo >&2 "❌ Push rejected: $OVERRIDE_FILE sets $key without a reason"
-			echo >&2 "   Fix: add a line ${key}_reason=<why this repo needs another value>."
-			exit 1
-		fi
-	done
-fi
+set_lizard_threshold() {
+	local key="$1" value="$2" ov_file="$3" lineno="$4"
+	if ! [[ "$value" =~ ^[1-9][0-9]{0,3}$ ]]; then
+		echo >&2 "❌ Push rejected: $ov_file:$lineno: $key must be a whole number from 1 to 9999"
+		exit 1
+	fi
+	case "$key" in
+	ccn) max_ccn="$value" ;;
+	length) max_length="$value" ;;
+	esac
+}
+load_reasoned_kv_file "$tip" "$OVERRIDE_FILE" "$OVERRIDE_KEYS" \
+	'unknown setting; allowed: ccn, length and <key>_reason' \
+	'<why this repo needs another value>' set_lizard_threshold
 
 # changed_lines <path> -- print the tip line numbers the pushed commits wrote.
 # Lines blame puts on a boundary commit were already on the remote.

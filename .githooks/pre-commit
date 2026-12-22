@@ -15,4 +15,6 @@ export PROJECT_HOOK_INDEX_FILE="$index"
 "$CHECKS_DIR/secrets.sh" staged
 "$CHECKS_DIR/whitespace.sh"
 "$CHECKS_DIR/markdown.sh"
+"$CHECKS_DIR/yaml.sh"
+"$CHECKS_DIR/toml.sh"
 run_local pre-commit "$@"
