@@ -10,7 +10,7 @@ ERROR_EXIT = 1
 
 pid, master = pty.fork()
 if pid == 0:
-    os.execv(sys.argv[1], sys.argv[1:])
+    os.execv(sys.argv[1], sys.argv[1:])  # nosec B606  # fixture PTY child execs direct argv without shell
 
 
 def stop(*_):

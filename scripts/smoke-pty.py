@@ -3,9 +3,11 @@
 # plain stdin/stdout. herdr's TUI needs a true tty (macOS `script` refuses
 # socket-backed stdin), and the smoke harness needs to inject keystrokes.
 import fcntl
+import io
 import os
 import pty
 import select
+import shutil
 import signal
 import struct
 import sys
@@ -18,9 +20,13 @@ REAP_SECONDS = 1.0
 POLL_SECONDS = 0.05
 
 cmd = sys.argv[1:]
+executable = shutil.which(cmd[0]) if cmd else None
+if executable is None:
+    raise SystemExit(f"command not found: {cmd[0] if cmd else '<empty>'}")
+
 pid, master = pty.fork()
 if pid == 0:
-    os.execvp(cmd[0], cmd)
+    os.execv(executable, cmd)  # nosec B606  # PTY child execs resolved harness argv without shell
 
 fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
 
@@ -84,7 +90,12 @@ try:
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
         if sys.stdin in readable:
-            data = sys.stdin.buffer.read1(65536)
+            stdin_buf = sys.stdin.buffer
+            data = (
+                stdin_buf.read1(65536)
+                if isinstance(stdin_buf, io.BufferedReader)
+                else os.read(sys.stdin.fileno(), 65536)
+            )
             # EOF means the harness that owns this PTY is gone, so nothing is
             # left to drive and nobody is left to report a leaked bridge to.
             if not data:

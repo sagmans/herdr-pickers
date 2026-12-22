@@ -22,27 +22,11 @@ if [ ! -f "$mise_config" ] || [ -L "$mise_config" ]; then
 	exit 1
 fi
 
-tool="$1"
-# Parse exact X.Y.Z version pin from [tools] of mise.toml without calling python3.
-pin=$(awk -v key="$tool" '
-	/^\[/ { in_tools = ($0 ~ /^\[tools\][[:space:]]*(#.*)?$/); next }
-	in_tools {
-		line = $0
-		sub(/[[:space:]]*#.*/, "", line)
-		if (line ~ "^\"?" key "\"?[[:space:]]*=[[:space:]]*\"[0-9]+\\.[0-9]+\\.[0-9]+\"[[:space:]]*$") {
-			sub(/^[^=]*=[[:space:]]*"/, "", line)
-			sub(/".*$/, "", line)
-			val = line
-			count++
-		}
-	}
-	END { if (count == 1) print val }
-' "$mise_config")
+# shellcheck source=scripts/lib/mise-pin.sh
+. "$script_dir/lib/mise-pin.sh"
 
-if [ -z "$pin" ]; then
-	echo "run-tool: no exact $tool pin found in [tools] of $mise_config" >&2
-	exit 1
-fi
+tool="$1"
+pin=$(parse_mise_pin "$mise_config" "$tool") || exit 1
 
 if ! command -v mise >/dev/null 2>&1; then
 	echo "run-tool: mise is required for pinned $tool@$pin" >&2

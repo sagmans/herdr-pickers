@@ -11,6 +11,7 @@ set -euo pipefail
 # Explicit isolated Ruff rule set so host user configs cannot alter hook results.
 readonly RUFF_SELECT='E,F,W,I,B,UP,EXE'
 readonly MISE_CONFIG_REL='mise.toml'
+readonly PYRIGHT_VERSION='1.1.414'
 
 # Single authority for repo-owned shell and Python script classification.
 # Uses positive rules so non-shell extensions (e.g. .ts, .mjs, .md) are never
@@ -64,34 +65,8 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 repo_root=$(cd -- "$script_dir/.." && pwd -P)
 mise_config="$repo_root/$MISE_CONFIG_REL"
 
-parse_mise_pin() {
-	local tool="$1"
-	local pin
-	if [ ! -f "$mise_config" ]; then
-		echo "lint-scripts: missing $mise_config" >&2
-		exit 1
-	fi
-	# Scope pin lookup strictly to [tools] and strip trailing inline comments.
-	pin=$(awk -v key="$tool" '
-		/^\[/ { in_tools = ($0 ~ /^\[tools\][[:space:]]*(#.*)?$/); next }
-		in_tools {
-			line = $0
-			sub(/[[:space:]]*#.*/, "", line)
-			if (line ~ "^\"?" key "\"?[[:space:]]*=[[:space:]]*\"[0-9]+\\.[0-9]+\\.[0-9]+\"[[:space:]]*$") {
-				sub(/^[^=]*=[[:space:]]*"/, "", line)
-				sub(/".*$/, "", line)
-				val = line
-				count++
-			}
-		}
-		END { if (count == 1) print val }
-	' "$mise_config")
-	if [ -z "$pin" ]; then
-		echo "lint-scripts: no exact $tool pin found in [tools] of $mise_config" >&2
-		exit 1
-	fi
-	printf '%s\n' "$pin"
-}
+# shellcheck source-path=SCRIPTDIR source=./lib/mise-pin.sh
+. "$script_dir/lib/mise-pin.sh"
 
 check_tool_version() {
 	local tool="$1"
@@ -194,21 +169,21 @@ shfmt_pin=""
 ruff_pin=""
 
 if [ "${#shell_files[@]}" -gt 0 ]; then
-	sc_pin=$(parse_mise_pin shellcheck)
-	shfmt_pin=$(parse_mise_pin shfmt)
+	sc_pin=$(parse_mise_pin "$mise_config" shellcheck)
+	shfmt_pin=$(parse_mise_pin "$mise_config" shfmt)
 	pin_specs+=("shellcheck@$sc_pin" "shfmt@$shfmt_pin")
 fi
 if [ "${#python_files[@]}" -gt 0 ]; then
-	ruff_pin=$(parse_mise_pin ruff)
-	pin_specs+=("ruff@$ruff_pin")
+	ruff_pin=$(parse_mise_pin "$mise_config" ruff)
+	pin_specs+=("ruff@$ruff_pin" "npm:pyright@$PYRIGHT_VERSION")
 fi
 
 export MISE_IGNORED_CONFIG_PATHS="${MISE_IGNORED_CONFIG_PATHS:+$MISE_IGNORED_CONFIG_PATHS:}$repo_root"
 
 if command -v mise >/dev/null 2>&1 && [ "${#pin_specs[@]}" -gt 0 ]; then
-	# Prepend exact tool@version install dirs from / so mise-pinned binaries
-	# beat Homebrew or shims; check_tool_version below still fails closed.
-	if pinned_paths=$(cd / && mise bin-paths "${pin_specs[@]}" | paste -sd: -); then
+	# Prepend exact tool@version install dirs with config loading disabled so
+	# untrusted temporary worktrees (at_sha / staged snapshots) never prompt or fail.
+	if pinned_paths=$(MISE_NO_CONFIG=1 mise --no-config bin-paths "${pin_specs[@]}" </dev/null | paste -sd: -); then
 		if [ -n "$pinned_paths" ]; then
 			PATH="$pinned_paths:$PATH"
 			export PATH
@@ -229,7 +204,13 @@ fi
 
 if [ "${#python_files[@]}" -gt 0 ]; then
 	check_tool_version ruff "$ruff_pin" '1s/^ruff //p'
+	check_tool_version pyright "$PYRIGHT_VERSION" '1s/^pyright //p'
 
 	ruff format --isolated --no-cache --check --diff -- "${python_files[@]}"
 	ruff check --isolated --no-cache --select "$RUFF_SELECT" -- "${python_files[@]}"
+	pyright_targets=()
+	for path in "${python_files[@]}"; do
+		pyright_targets+=("./${path#./}")
+	done
+	pyright "${pyright_targets[@]}"
 fi
