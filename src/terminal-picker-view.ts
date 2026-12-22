@@ -56,6 +56,16 @@ export type PickerAction =
   | { readonly type: "scroll"; readonly delta: number }
   | { readonly type: "none" };
 
+function formatDisplayRow(row: PickerDisplayRow, selectedIndex: number): string {
+  const selected = row.type === "item" && row.itemIndex === selectedIndex;
+  const selectionColor =
+    row.type === "item" ? (row.item.selectionColor ?? PICKER_PALETTE.selected) : PICKER_PALETTE.selected;
+  const pointer = selected ? trueColor(selectionColor, POINTER) : " ";
+  if (row.type === "group") return `${pointer} ${row.group.display}`;
+  const display = selected ? (row.item.selectedDisplay ?? row.item.display) : row.item.display;
+  return `${pointer} ${display}`;
+}
+
 /** One string per viewport row; results anchor to the bottom, next to the prompt. */
 export function renderFrame(state: PickerState, viewport: Viewport): readonly string[] {
   if (viewport.rows <= 0) return [];
@@ -73,17 +83,7 @@ export function renderFrame(state: PickerState, viewport: Viewport): readonly st
   for (let offset = 0; offset < list.count; offset += 1) {
     const row = list.rows[list.firstIndex + offset];
     if (row === undefined) break;
-    const selected = row.type === "item" && row.itemIndex === state.selected;
-    const selectionColor =
-      row.type === "item" ? (row.item.selectionColor ?? PICKER_PALETTE.selected) : PICKER_PALETTE.selected;
-    const pointer = selected ? trueColor(selectionColor, POINTER) : " ";
-    const display =
-      row.type === "group"
-        ? row.group.display
-        : selected
-          ? (row.item.selectedDisplay ?? row.item.display)
-          : row.item.display;
-    frame[list.firstRow - 1 + offset] = `${pointer} ${display}`;
+    frame[list.firstRow - 1 + offset] = formatDisplayRow(row, state.selected);
   }
   if (state.items.length === 0 && state.emptyMessage !== undefined && resultCapacity(viewport) > 0) {
     frame[resultEndRow(viewport) - RAIL_ROWS] = state.emptyMessage;

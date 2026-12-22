@@ -45,6 +45,59 @@ export interface ParsedInput {
   readonly remainder: string;
 }
 
+function decodeSingleCharacter(character: string, keymap: PickerKeymap): InputEvent | undefined {
+  if (character === KEY_BACKSPACE) return { type: "backspace" };
+  if (character === ESCAPE_KEY_SEQUENCE) return { type: "escape" };
+  if (character === KEY_CTRL_C) return { type: "close" };
+  const mapped = mappedKeyEvent(character, keymap);
+  if (mapped !== undefined) return mapped;
+  return isPrintable(character) ? { type: "text", value: character } : undefined;
+}
+
+type SequenceStep =
+  | { readonly kind: "incomplete" }
+  | { readonly kind: "consumed"; readonly length: number; readonly event?: InputEvent };
+
+function matchLeadingSequence(
+  remaining: string,
+  mappedSequences: readonly string[],
+  keymap: PickerKeymap,
+): SequenceStep | undefined {
+  const mouse = MOUSE_PATTERN.exec(remaining);
+  if (mouse) {
+    return {
+      kind: "consumed",
+      length: mouse[0].length,
+      event: {
+        type: "mouse",
+        button: mouseButton(Number(mouse[1])),
+        column: Number(mouse[2]),
+        row: Number(mouse[3]),
+        released: mouse[4] === "m",
+      },
+    };
+  }
+  if (remaining.startsWith(MOUSE_PREFIX) || remaining === ESCAPE_KEY_SEQUENCE) {
+    return { kind: "incomplete" };
+  }
+  const mappedSequence = mappedSequences.find((sequence) => remaining.startsWith(sequence));
+  if (mappedSequence !== undefined) {
+    const mappedEvent = mappedKeyEvent(mappedSequence, keymap);
+    return mappedEvent === undefined
+      ? { kind: "consumed", length: mappedSequence.length }
+      : { kind: "consumed", length: mappedSequence.length, event: mappedEvent };
+  }
+  if (mappedSequences.some((sequence) => sequence.startsWith(remaining))) {
+    return { kind: "incomplete" };
+  }
+  const csi = CSI_PATTERN.exec(remaining) ?? C1_CSI_PATTERN.exec(remaining);
+  if (csi) return { kind: "consumed", length: csi[0].length };
+  if (remaining.startsWith(CSI_PREFIX) && remaining.length < MIN_CSI_SEQUENCE_LENGTH) {
+    return { kind: "incomplete" };
+  }
+  return undefined;
+}
+
 /**
  * Never emits events for unknown escape sequences. Events from the first
  * `stalePrefixLength` characters are dropped as leftovers of a previous mode.
@@ -55,79 +108,25 @@ export function parseInput(
   stalePrefixLength = 0,
 ): ParsedInput {
   const events: InputEvent[] = [];
-  let sequenceStart = 0;
-  const emit = (event: InputEvent): void => {
-    // Only the sequence begun before replacement is stale, not its coalesced successors.
-    if (sequenceStart >= stalePrefixLength) events.push(event);
-  };
   const mappedSequences = [...keymap.keys()]
     .filter((sequence) => sequence.length > SINGLE_CHARACTER_LENGTH)
     .toSorted((left, right) => right.length - left.length);
   let remaining = data;
 
   while (remaining.length > 0) {
-    sequenceStart = data.length - remaining.length;
-    const mouse = MOUSE_PATTERN.exec(remaining);
-    if (mouse) {
-      emit({
-        type: "mouse",
-        button: mouseButton(Number(mouse[1])),
-        column: Number(mouse[2]),
-        row: Number(mouse[3]),
-        released: mouse[4] === "m",
-      });
-      remaining = remaining.slice(mouse[0].length);
+    const sequenceStart = data.length - remaining.length;
+    const step = matchLeadingSequence(remaining, mappedSequences, keymap);
+    if (step !== undefined) {
+      if (step.kind === "incomplete") return { events, remainder: remaining };
+      if (step.event !== undefined && sequenceStart >= stalePrefixLength) events.push(step.event);
+      remaining = remaining.slice(step.length);
       continue;
     }
-    if (remaining.startsWith(MOUSE_PREFIX)) return { events, remainder: remaining };
-    if (remaining === ESCAPE_KEY_SEQUENCE) return { events, remainder: remaining };
-
-    const mappedSequence = mappedSequences.find((sequence) => remaining.startsWith(sequence));
-    if (mappedSequence !== undefined) {
-      const event = mappedKeyEvent(mappedSequence, keymap);
-      if (event !== undefined) emit(event);
-      remaining = remaining.slice(mappedSequence.length);
-      continue;
-    }
-    if (mappedSequences.some((sequence) => sequence.startsWith(remaining))) {
-      return { events, remainder: remaining };
-    }
-
-    const csi = CSI_PATTERN.exec(remaining);
-    if (csi) {
-      remaining = remaining.slice(csi[0].length);
-      continue;
-    }
-    const c1Csi = C1_CSI_PATTERN.exec(remaining);
-    if (c1Csi) {
-      remaining = remaining.slice(c1Csi[0].length);
-      continue;
-    }
-    if (remaining.startsWith(CSI_PREFIX) && remaining.length < MIN_CSI_SEQUENCE_LENGTH) {
-      return { events, remainder: remaining };
-    }
-
     const character = Array.from(remaining)[0];
     if (character === undefined) break;
     remaining = remaining.slice(character.length);
-    if (character === KEY_BACKSPACE) {
-      emit({ type: "backspace" });
-      continue;
-    }
-    if (character === ESCAPE_KEY_SEQUENCE) {
-      emit({ type: "escape" });
-      continue;
-    }
-    if (character === KEY_CTRL_C) {
-      emit({ type: "close" });
-      continue;
-    }
-    const event = mappedKeyEvent(character, keymap);
-    if (event !== undefined) {
-      emit(event);
-    } else if (isPrintable(character)) {
-      emit({ type: "text", value: character });
-    }
+    const charEvent = decodeSingleCharacter(character, keymap);
+    if (charEvent !== undefined && sequenceStart >= stalePrefixLength) events.push(charEvent);
   }
 
   return { events, remainder: "" };

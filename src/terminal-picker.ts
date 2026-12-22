@@ -62,109 +62,129 @@ type Outcome = { readonly done: false } | { readonly done: true; readonly select
 const CONTINUE: Outcome = { done: false };
 const CLOSED: Outcome = { done: true };
 
-/**
- * Runs one picker mode on a borrowed terminal until selection, dismissal, or
- * cancellation. Terminal modes are not touched here: leaving the frame drawn
- * lets the owner dismiss the surface before the primary screen returns.
- */
-export async function runTerminalPicker(options: TerminalPickerOptions): Promise<PickerItem | undefined> {
-  if (options.signal?.aborted) return undefined;
-  const { terminal, signal } = options;
-  const keymap = options.keymap ?? DEFAULT_PICKER_KEYMAP;
-  const ranker = options.ranker ?? ((query, items) => rankRows(query, items, signal));
-  const now = options.now ?? Date.now;
-  const timers = options.timers ?? SYSTEM_TIMERS;
-  const framer = new InputFramer(terminal.inputState, keymap);
-  const failure = failureChannel();
-  const intervalHandles: unknown[] = [];
-  let rows: PickerRows = { items: [...options.items], focusedId: options.focusedId };
-  let interaction: InteractionState = {
-    view: fitSelection(
-      {
-        prompt: options.prompt,
-        noun: options.noun,
-        live: options.live,
-        emptyMessage: options.loadOnStart === true ? LOADING_MESSAGE : options.emptyMessage,
-        query: "",
-        items: arrangePickerItems(rows.items),
-        sourceCount: rows.items.length,
-        selected: initialSelection(rows.items, rows.focusedId),
-        scrollTop: 0,
-      },
-      terminal.getViewport(),
-    ),
-  };
+class TerminalPickerRunner {
+  private readonly ranker: (query: string, items: readonly PickerItem[]) => Promise<PickerItem[]>;
+  private readonly now: () => number;
+  private readonly timers: PickerTimers;
+  private readonly framer: InputFramer;
+  private readonly failure = failureChannel();
+  private readonly intervalHandles: unknown[] = [];
+  private readonly refresh: () => Promise<void>;
+  private rows: PickerRows;
+  private interaction: InteractionState;
   // "accepting" freezes the selected frame until the destination owns focus.
-  let phase: "running" | "accepting" | "closed" = "running";
-  let rankRevision = 0;
-  let removeResizeListener = (): void => {};
+  private phase: "running" | "accepting" | "closed" = "running";
+  private rankRevision = 0;
+  private removeResizeListener = (): void => {};
 
-  const idle = (): boolean => phase !== "running" || signal?.aborted === true;
-  const draw = (): void => {
-    if (!idle()) drawFrame(terminal, interaction.view);
-  };
-  const close = (): void => {
-    if (phase === "closed") return;
-    phase = "closed";
-    rankRevision++;
-    for (const handle of intervalHandles) {
+  constructor(private readonly options: TerminalPickerOptions) {
+    const keymap = options.keymap ?? DEFAULT_PICKER_KEYMAP;
+    this.ranker = options.ranker ?? ((query, items) => rankRows(query, items, options.signal));
+    this.now = options.now ?? Date.now;
+    this.timers = options.timers ?? SYSTEM_TIMERS;
+    this.framer = new InputFramer(options.terminal.inputState, keymap);
+    this.rows = { items: [...options.items], focusedId: options.focusedId };
+    this.interaction = {
+      view: fitSelection(
+        {
+          prompt: options.prompt,
+          noun: options.noun,
+          live: options.live,
+          emptyMessage: options.loadOnStart === true ? LOADING_MESSAGE : options.emptyMessage,
+          query: "",
+          items: arrangePickerItems(this.rows.items),
+          sourceCount: this.rows.items.length,
+          selected: initialSelection(this.rows.items, this.rows.focusedId),
+          scrollTop: 0,
+        },
+        options.terminal.getViewport(),
+      ),
+    };
+    this.refresh = coalesce(
+      () => this.reloadRows(),
+      () => this.phase !== "closed",
+    );
+  }
+
+  private idle(): boolean {
+    return this.phase !== "running" || this.options.signal?.aborted === true;
+  }
+
+  private draw(): void {
+    if (!this.idle()) drawFrame(this.options.terminal, this.interaction.view);
+  }
+
+  private close(): void {
+    if (this.phase === "closed") return;
+    this.phase = "closed";
+    this.rankRevision++;
+    for (const handle of this.intervalHandles) {
       try {
-        timers.clearInterval(handle);
+        this.timers.clearInterval(handle);
       } catch {}
     }
     try {
-      removeResizeListener();
+      this.removeResizeListener();
     } catch {}
-  };
-  const failFromBackground = (error: unknown): void => {
+  }
+
+  private readonly failFromBackground = (error: unknown): void => {
     // An accepted handoff ignores late refresh errors unless cancellation intervened.
-    if (phase === "closed" || (phase === "accepting" && !signal?.aborted)) return;
-    failure.fail(error);
+    if (this.phase === "closed" || (this.phase === "accepting" && !this.options.signal?.aborted)) return;
+    this.failure.fail(error);
   };
-  const applyQuery = async (query: string): Promise<void> => {
-    if (idle()) return;
+
+  private async applyQuery(query: string): Promise<void> {
+    if (this.idle()) return;
     // An unchanged query is a live refresh: keep the pointer where the user
     // put it. A changed query is typing: best match wins, and an empty query
     // returns to the focused/current row.
-    const preserveSelection = query === interaction.view.query;
-    interaction = { view: { ...interaction.view, query } };
-    const revision = ++rankRevision;
+    const preserveSelection = query === this.interaction.view.query;
+    this.interaction = { view: { ...this.interaction.view, query } };
+    const revision = ++this.rankRevision;
     let items: PickerItem[];
     try {
-      items = arrangePickerItems(await ranker(query, rows.items));
+      items = arrangePickerItems(await this.ranker(query, this.rows.items));
     } catch (error) {
-      if (revision !== rankRevision || phase === "closed") return;
+      if (revision !== this.rankRevision || this.phase === "closed") return;
       throw error;
     }
-    if (revision !== rankRevision || phase === "closed") return;
-    const view = interaction.view;
-    let selected = query.length === 0 ? initialSelection(items, rows.focusedId) : items.length === 0 ? -1 : 0;
+    if (revision !== this.rankRevision || this.phase === "closed") return;
+    const view = this.interaction.view;
+    let selected = query.length === 0 ? initialSelection(items, this.rows.focusedId) : items.length === 0 ? -1 : 0;
     if (preserveSelection) {
       const selectedItem = view.items[view.selected];
       const previous = selectedItem === undefined ? -1 : items.findIndex((item) => item.id === selectedItem.id);
       if (previous >= 0) selected = previous;
     }
-    interaction = { ...interaction, view: fitSelection({ ...view, query, items, selected }, terminal.getViewport()) };
-  };
-  const reloadRows = async (): Promise<void> => {
-    if (!options.reload || idle()) return;
-    const loaded = await options.reload();
-    if (idle()) return;
-    rows = { items: [...loaded.items], focusedId: loaded.focusedId };
-    // Loading copy is placeholder-only: once rows arrive, emptiness is real.
-    interaction = {
-      ...interaction,
-      view: { ...interaction.view, emptyMessage: options.emptyMessage, sourceCount: rows.items.length },
+    this.interaction = {
+      ...this.interaction,
+      view: fitSelection({ ...view, query, items, selected }, this.options.terminal.getViewport()),
     };
-    await applyQuery(interaction.view.query);
-    draw();
-  };
-  const refresh = coalesce(reloadRows, () => phase !== "closed");
-  const handleEvents = async (events: readonly InputEvent[]): Promise<Outcome> => {
+  }
+
+  private async reloadRows(): Promise<void> {
+    if (!this.options.reload || this.idle()) return;
+    const loaded = await this.options.reload();
+    if (this.idle()) return;
+    this.rows = { items: [...loaded.items], focusedId: loaded.focusedId };
+    // Loading copy is placeholder-only: once rows arrive, emptiness is real.
+    this.interaction = {
+      ...this.interaction,
+      view: { ...this.interaction.view, emptyMessage: this.options.emptyMessage, sourceCount: this.rows.items.length },
+    };
+    await this.applyQuery(this.interaction.view.query);
+    this.draw();
+  }
+
+  private async handleEvents(events: readonly InputEvent[]): Promise<Outcome> {
     for (const event of events) {
-      if (phase === "closed" || signal?.aborted) return CLOSED;
-      const step = reduceInteraction(interaction, event, { viewport: terminal.getViewport(), now });
-      interaction = step.state;
+      if (this.phase === "closed" || this.options.signal?.aborted) return CLOSED;
+      const step = reduceInteraction(this.interaction, event, {
+        viewport: this.options.terminal.getViewport(),
+        now: this.now,
+      });
+      this.interaction = step.state;
       const { effect } = step;
       switch (effect.type) {
         case "none":
@@ -172,85 +192,100 @@ export async function runTerminalPicker(options: TerminalPickerOptions): Promise
         case "close":
           return CLOSED;
         case "accept":
-          phase = "accepting";
-          rankRevision++;
-          await options.onAccept?.(effect.selection);
+          this.phase = "accepting";
+          this.rankRevision++;
+          await this.options.onAccept?.(effect.selection);
           return { done: true, selection: effect.selection };
         case "query":
-          await applyQuery(effect.query);
+          await this.applyQuery(effect.query);
           break;
         case "reload":
-          await refresh();
+          await this.refresh();
           break;
         default: {
           const exhaustive: never = effect;
           return exhaustive;
         }
       }
-      draw();
+      this.draw();
     }
     return CONTINUE;
-  };
-  // Background failures (timers, cancellation) interrupt whichever await is pending.
-  const settle = (events: readonly InputEvent[]): Promise<Outcome> =>
-    Promise.race([handleEvents(events), failure.promise]);
+  }
 
-  let iterator: AsyncIterator<string> | undefined;
-  const abort = (): void => failFromBackground(signal?.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  try {
-    removeResizeListener = terminal.onResize(() => {
-      interaction = { ...interaction, view: fitSelection(interaction.view, terminal.getViewport()) };
-      draw();
-    });
-    if (options.reload && options.refreshIntervalMilliseconds !== undefined) {
-      intervalHandles.push(
-        timers.setInterval(() => {
-          void refresh().catch(failFromBackground);
-        }, options.refreshIntervalMilliseconds),
-      );
+  async run(): Promise<PickerItem | undefined> {
+    const { terminal, signal } = this.options;
+    let iterator: AsyncIterator<string> | undefined;
+    const abort = (): void => this.failFromBackground(signal?.reason);
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      this.removeResizeListener = terminal.onResize(() => {
+        this.interaction = { ...this.interaction, view: fitSelection(this.interaction.view, terminal.getViewport()) };
+        this.draw();
+      });
+      if (this.options.reload && this.options.refreshIntervalMilliseconds !== undefined) {
+        this.intervalHandles.push(
+          this.timers.setInterval(() => {
+            void this.refresh().catch(this.failFromBackground);
+          }, this.options.refreshIntervalMilliseconds),
+        );
+      }
+      this.draw();
+      // First frame must precede discovery; loading failures ride the same
+      // failure channel as timer refreshes so cleanup stays on one path.
+      if (this.options.loadOnStart === true) void this.refresh().catch(this.failFromBackground);
+
+      iterator = terminal.input[Symbol.asyncIterator]();
+      return await this.drainInput(iterator);
+    } catch (error) {
+      if (signal?.aborted) return undefined;
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      this.framer.save();
+      this.close();
+      // A pending Escape read must not delay teardown.
+      try {
+        void iterator?.return?.();
+      } catch {}
     }
-    draw();
-    // First frame must precede discovery; loading failures ride the same
-    // failure channel as timer refreshes so cleanup stays on one path.
-    if (options.loadOnStart === true) void refresh().catch(failFromBackground);
+  }
 
-    iterator = terminal.input[Symbol.asyncIterator]();
+  private async drainInput(iterator: AsyncIterator<string>): Promise<PickerItem | undefined> {
     let nextInput = iterator.next();
     while (true) {
       const raced = await Promise.race([
         nextInput.then((result) => ({ type: "input" as const, result })),
         // A buffered Escape is ambiguous until its continuation arrives or this window lapses.
-        ...(framer.awaitingEscape
+        ...(this.framer.awaitingEscape
           ? [Bun.sleep(ESCAPE_SEQUENCE_TIMEOUT_MILLISECONDS).then(() => ({ type: "timeout" as const }))]
           : []),
-        failure.promise,
+        this.failure.promise,
       ]);
       const events =
         raced.type === "timeout"
-          ? framer.expireEscape()
+          ? this.framer.expireEscape()
           : raced.result.done
-            ? framer.finalEvents()
-            : framer.feed(raced.result.value);
-      const outcome = events.length > 0 ? await settle(events) : CONTINUE;
+            ? this.framer.finalEvents()
+            : this.framer.feed(raced.result.value);
+      const outcome =
+        events.length > 0 ? await Promise.race([this.handleEvents(events), this.failure.promise]) : CONTINUE;
       if (outcome.done) return outcome.selection;
       if (raced.type === "input") {
         if (raced.result.done) return undefined;
         nextInput = iterator.next();
       }
     }
-  } catch (error) {
-    if (signal?.aborted) return undefined;
-    throw error;
-  } finally {
-    signal?.removeEventListener("abort", abort);
-    framer.save();
-    close();
-    // A pending Escape read must not delay teardown.
-    try {
-      void iterator?.return?.();
-    } catch {}
   }
+}
+
+/**
+ * Runs one picker mode on a borrowed terminal until selection, dismissal, or
+ * cancellation. Terminal modes are not touched here: leaving the frame drawn
+ * lets the owner dismiss the surface before the primary screen returns.
+ */
+export async function runTerminalPicker(options: TerminalPickerOptions): Promise<PickerItem | undefined> {
+  if (options.signal?.aborted) return undefined;
+  return new TerminalPickerRunner(options).run();
 }
 
 /** One-shot rejection that lets background work interrupt the foreground loop. */

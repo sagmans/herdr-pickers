@@ -28,23 +28,18 @@ export interface LastWorkspaceRuntime {
   readonly store: StateStore;
 }
 
+const SUBCOMMAND_HANDLERS: Readonly<Record<Subcommand, (runtime: LastWorkspaceRuntime) => Promise<void>>> = {
+  toggle: runToggle,
+  focused: runFocused,
+  closed: runClosed,
+};
+
 /**
  * Entry for one subcommand. Event subcommands without a usable workspace id are
  * no-ops; only a failed focus after close is downgraded to a logged line.
  */
 export async function runLastWorkspace(subcommand: Subcommand, runtime: LastWorkspaceRuntime): Promise<void> {
-  switch (subcommand) {
-    case "toggle":
-      return runToggle(runtime);
-    case "focused":
-      return runFocused(runtime);
-    case "closed":
-      return runClosed(runtime);
-    default: {
-      const exhaustive: never = subcommand;
-      throw new Error(`Unsupported last-workspace subcommand: ${String(exhaustive)}`);
-    }
-  }
+  return SUBCOMMAND_HANDLERS[subcommand](runtime);
 }
 
 async function runToggle(runtime: LastWorkspaceRuntime): Promise<void> {
@@ -121,8 +116,8 @@ function jsonStringField(raw: string | undefined, path: readonly string[]): stri
   }
   let current: unknown = value;
   for (const segment of path) {
-    if (!isRecord(current)) return undefined;
-    current = current[segment];
+    if (!isRecord(current) || !Object.hasOwn(current, segment)) return undefined;
+    current = new Map(Object.entries(current)).get(segment);
   }
   return typeof current === "string" && current.trim().length > 0 ? current : undefined;
 }
