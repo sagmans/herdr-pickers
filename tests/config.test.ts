@@ -96,7 +96,9 @@ describe("plugin config", () => {
     expect(keymap.get(KEY_CTRL_P)).toBeUndefined();
     expect(keymap.get(KEY_DOWN)).toBe("down");
   });
+});
 
+describe("plugin config validation and roots", () => {
   test("rejects invalid and conflicting keymap entries with the config path", () => {
     for (const source of [
       BACKSPACE_ACTION_TOML,

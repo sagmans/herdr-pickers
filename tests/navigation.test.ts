@@ -72,7 +72,9 @@ describe("navigation modes", () => {
       ["feature/unopened", undefined, false],
     ]);
   });
+});
 
+describe("navigation workspace scoping and project lists", () => {
   test("scopes repository workspaces from source provenance and still loads fallback scope", async () => {
     const repo = mkdtempSync(join(tmpdir(), REPO_WORKSPACES_PREFIX));
     const current = join(repo, "current");
@@ -157,7 +159,9 @@ describe("navigation modes", () => {
     expect(targets.map((target) => target.label)).toEqual(["api"]);
     expect(targets[0]?.kind === "project" ? targets[0].existingWorkspaceId : undefined).toBe("w1");
   });
+});
 
+describe("navigation explicit roots and active source", () => {
   test("explicit roots widen project discovery", async () => {
     const root = mkdtempSync(join(tmpdir(), TRACKED_REPOS_PREFIX));
     const api = join(root, "api");

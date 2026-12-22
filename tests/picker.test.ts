@@ -133,7 +133,7 @@ describe("picker flow", () => {
     expect(picker.calls[0]?.prompt).toBe("agents › ");
   });
 
-  test("supplies group headers only as non-selectable agent context", async () => {
+  async function expectCancelledAgentMode(): Promise<ReturnType<typeof fakePicker>> {
     const commands: string[][] = [];
     const herdr = herdrWith(
       {
@@ -153,32 +153,18 @@ describe("picker flow", () => {
     });
 
     expect(outcome).toBe("cancelled");
+    expect(commands.flat().join(" ")).not.toContain("agent focus");
+    return picker;
+  }
+
+  test("supplies group headers only as non-selectable agent context", async () => {
+    const picker = await expectCancelledAgentMode();
     expect(picker.calls[0]?.items.map((item) => item.target)).toEqual(["t2", "t1"]);
     expect(picker.calls[0]?.items.every((item) => item.group?.label === "sample-repo")).toBe(true);
-    expect(commands.flat().join(" ")).not.toContain("agent focus");
   });
 
   test("treats picker cancellation as a clean close", async () => {
-    const commands: string[][] = [];
-    const herdr = herdrWith(
-      {
-        "workspace list": () => ({ stdout: WORKSPACES, stderr: "", exitCode: 0 }),
-        "agent list": () => ({ stdout: AGENTS, stderr: "", exitCode: 0 }),
-      },
-      commands,
-    );
-    const picker = fakePicker(undefined);
-
-    const outcome = await runAgentPicker("agents", {
-      herdr,
-      signal: SIGNAL,
-      context: {},
-      config: KEYMAP_CONFIG,
-      pickerRunner: picker.runner,
-    });
-
-    expect(outcome).toBe("cancelled");
-    expect(commands.flat().join(" ")).not.toContain("agent focus");
+    await expectCancelledAgentMode();
   });
 
   test("reports no-agents after the input-responsive initial load", async () => {
@@ -280,7 +266,9 @@ describe("navigation picker flow", () => {
     expect(outcome).toBe("dispatched");
     expect(commands).toContainEqual(["workspace", "focus", "w2"]);
   });
+});
 
+describe("navigation reload flow", () => {
   test("keeps empty navigation catalogs open and reloadable", async () => {
     const herdr = herdrWith({
       "workspace list": () => ({ stdout: '{"result":{"workspaces":[]}}', stderr: "", exitCode: 0 }),

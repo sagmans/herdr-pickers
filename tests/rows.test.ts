@@ -159,52 +159,52 @@ describe("agent row rendering", () => {
   });
 });
 
+function navProject(path: string, repo: string): PickerTarget {
+  return {
+    kind: "project",
+    id: `project:${path}`,
+    path,
+    current: false,
+    repo,
+    repoKey: path,
+    boardLabel: repo,
+    label: repo,
+  };
+}
+
+function navWorkspace(id: string, repo: string, name: string): Extract<PickerTarget, { readonly kind: "workspace" }> {
+  return {
+    kind: "workspace",
+    id: `workspace:${id}`,
+    workspaceId: id,
+    current: false,
+    repo,
+    repoKey: `/repo/${repo}`,
+    boardLabel: name,
+    label: `${repo} ▸ ${name}`,
+  };
+}
+
+function navWorktree(path: string, repo: string, name: string): PickerTarget {
+  return {
+    kind: "worktree",
+    id: `worktree:${path}`,
+    path,
+    current: false,
+    repoRoot: `/repo/${repo}`,
+    repo,
+    repoKey: `/repo/${repo}`,
+    boardLabel: name,
+    label: `${repo} ▸ ${name}`,
+  };
+}
+
 describe("navigation row rendering", () => {
-  function project(path: string, repo: string): PickerTarget {
-    return {
-      kind: "project",
-      id: `project:${path}`,
-      path,
-      current: false,
-      repo,
-      repoKey: path,
-      boardLabel: repo,
-      label: repo,
-    };
-  }
-
-  function workspace(id: string, repo: string, name: string): Extract<PickerTarget, { readonly kind: "workspace" }> {
-    return {
-      kind: "workspace",
-      id: `workspace:${id}`,
-      workspaceId: id,
-      current: false,
-      repo,
-      repoKey: `/repo/${repo}`,
-      boardLabel: name,
-      label: `${repo} ▸ ${name}`,
-    };
-  }
-
-  function worktree(path: string, repo: string, name: string): PickerTarget {
-    return {
-      kind: "worktree",
-      id: `worktree:${path}`,
-      path,
-      current: false,
-      repoRoot: `/repo/${repo}`,
-      repo,
-      repoKey: `/repo/${repo}`,
-      boardLabel: name,
-      label: `${repo} ▸ ${name}`,
-    };
-  }
-
   test("all mode groups by repository and orders target kinds", () => {
     const { items } = renderNavigationRows("all", [
-      worktree("/repo/alpha/wt", "alpha", "wt"),
-      workspace("w1", "alpha", "main"),
-      project("/repo/alpha", "alpha"),
+      navWorktree("/repo/alpha/wt", "alpha", "wt"),
+      navWorkspace("w1", "alpha", "main"),
+      navProject("/repo/alpha", "alpha"),
     ]);
 
     expect(items.map((item) => [item.group?.label, item.target])).toEqual([
@@ -226,11 +226,11 @@ describe("navigation row rendering", () => {
 
   test("uses one muted identity color across dedicated navigation modes", () => {
     const items = [
-      renderNavigationRows("projects", [project("/repo/alpha", "alpha")]).items[0],
-      renderNavigationRows("workspaces", [workspace("w1", "alpha", "main")]).items[0],
-      renderNavigationRows("worktrees", [worktree("/repo/alpha/wt", "alpha", "wt")]).items[0],
-      renderNavigationRows("repo-workspaces", [workspace("w2", "alpha", "repo")]).items[0],
-      renderNavigationRows("repo-worktrees", [worktree("/repo/alpha/repo-wt", "alpha", "repo-wt")]).items[0],
+      renderNavigationRows("projects", [navProject("/repo/alpha", "alpha")]).items[0],
+      renderNavigationRows("workspaces", [navWorkspace("w1", "alpha", "main")]).items[0],
+      renderNavigationRows("worktrees", [navWorktree("/repo/alpha/wt", "alpha", "wt")]).items[0],
+      renderNavigationRows("repo-workspaces", [navWorkspace("w2", "alpha", "repo")]).items[0],
+      renderNavigationRows("repo-worktrees", [navWorktree("/repo/alpha/repo-wt", "alpha", "repo-wt")]).items[0],
     ];
 
     expect(items.map((item) => item?.display)).toEqual([
@@ -241,11 +241,13 @@ describe("navigation row rendering", () => {
       `  \x1b[1m${TOKYO_NIGHT.muted}repo-wt${RESET}${RESET}`,
     ]);
   });
+});
 
+describe("navigation row disambiguation and hygiene", () => {
   test("projects stay flat and duplicate names gain shortest unique qualifiers", () => {
     const { items } = renderNavigationRows("projects", [
-      project("/org-a/team/shared", "shared"),
-      project("/org-b/team/shared", "shared"),
+      navProject("/org-a/team/shared", "shared"),
+      navProject("/org-b/team/shared", "shared"),
     ]);
 
     expect(items.map((item) => item.group)).toEqual([undefined, undefined]);
@@ -254,8 +256,8 @@ describe("navigation row rendering", () => {
 
   test("duplicate repository names gain distinct group qualifiers", () => {
     const { items } = renderNavigationRows("workspaces", [
-      { ...workspace("a", "shared", "main"), repoKey: "/owner-a/shared" },
-      { ...workspace("b", "shared", "main"), repoKey: "/owner-b/shared" },
+      { ...navWorkspace("a", "shared", "main"), repoKey: "/owner-a/shared" },
+      { ...navWorkspace("b", "shared", "main"), repoKey: "/owner-b/shared" },
     ]);
 
     expect(items.map((item) => item.group?.label)).toEqual(["shared · owner-a", "shared · owner-b"]);
@@ -264,8 +266,8 @@ describe("navigation row rendering", () => {
 
   test("duplicate workspace identities gain shortest visible path suffixes", () => {
     const { items } = renderNavigationRows("workspaces", [
-      { ...workspace("w1", "shared", "preview"), path: "/repos/shared/wt-one" },
-      { ...workspace("w2", "shared", "preview"), path: "/repos/shared/wt-two" },
+      { ...navWorkspace("w1", "shared", "preview"), path: "/repos/shared/wt-one" },
+      { ...navWorkspace("w2", "shared", "preview"), path: "/repos/shared/wt-two" },
     ]);
 
     expect(items.map((item) => item.searchText)).toEqual(["shared preview · wt-one", "shared preview · wt-two"]);
@@ -275,7 +277,7 @@ describe("navigation row rendering", () => {
   test("search corpus contains only visible group, identity, and detail text", () => {
     const { items } = renderNavigationRows("workspaces", [
       {
-        ...workspace("secret-id", "shared", "preview"),
+        ...navWorkspace("secret-id", "shared", "preview"),
         path: "/private/hidden/worktree",
         cwd: "/private/hidden/cwd",
         detail: "feature branch",
@@ -291,8 +293,8 @@ describe("navigation row rendering", () => {
 
   test("preselects and marks the current navigation target", () => {
     const { items, focusedId } = renderNavigationRows("workspaces", [
-      workspace("w2", "alpha", "other"),
-      { ...workspace("w1", "alpha", "main"), current: true },
+      navWorkspace("w2", "alpha", "other"),
+      { ...navWorkspace("w1", "alpha", "main"), current: true },
     ]);
 
     expect(focusedId).toBe("workspace:w1");
@@ -307,7 +309,7 @@ describe("navigation row rendering", () => {
   test("sanitizes ANSI and controls before display and search", () => {
     const { items } = renderNavigationRows("workspaces", [
       {
-        ...workspace("w1", "sample-repo\x1b[31m", "feature\nname"),
+        ...navWorkspace("w1", "sample-repo\x1b[31m", "feature\nname"),
         detail: "feat\tbranch",
       },
     ]);

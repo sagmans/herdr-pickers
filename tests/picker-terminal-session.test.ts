@@ -70,6 +70,32 @@ test("does not replay buffered acceptance into the new mode", async () => {
   surface.close();
 });
 
+async function runReplacementWithInput(
+  chunks: readonly (string | Uint8Array | Promise<string | Uint8Array>)[],
+  rankQueryResult: (query: string) => void,
+): Promise<ReturnType<typeof runTerminalPicker>> {
+  const terminal = new FakeTerminal(chunks, VIEWPORT);
+  const surface = new PickerTerminal(terminal);
+  const first = new AbortController();
+  const run = runTerminalPicker({ ...OPTIONS, terminal: surface.lease(first.signal), signal: first.signal });
+  await Bun.sleep(0);
+  first.abort();
+  await run;
+  const next = runTerminalPicker({
+    ...OPTIONS,
+    terminal: surface.lease(),
+    ranker: async (query) => {
+      rankQueryResult(query);
+      return [ITEM];
+    },
+  });
+  try {
+    return await next;
+  } finally {
+    surface.close();
+  }
+}
+
 for (const [label, prefix, tail, query] of [
   ["coalesced arrow and text", ESCAPE_PREFIX, ARROW_TAIL + FRESH_TEXT, FRESH_TEXT],
   ["coalesced arrow and Ctrl-C", ESCAPE_PREFIX, ARROW_TAIL + CLOSE, ""],
@@ -81,52 +107,28 @@ for (const [label, prefix, tail, query] of [
 ] as const) {
   test(`replacement preserves fresh input after ${label}`, async () => {
     const input = deferred<string | Uint8Array>();
-    const terminal = new FakeTerminal([prefix, input.promise, ENTER]);
-    const surface = new PickerTerminal(terminal);
-    const first = new AbortController();
-    const run = runTerminalPicker({ ...OPTIONS, terminal: surface.lease(first.signal), signal: first.signal });
-    await Bun.sleep(0);
-    first.abort();
-    await run;
     const queries: string[] = [];
-    const next = runTerminalPicker({
-      ...OPTIONS,
-      terminal: surface.lease(),
-      ranker: async (query) => {
-        queries.push(query);
-        return [ITEM];
-      },
+    const next = runReplacementWithInput([prefix, input.promise, ENTER], (queryText) => {
+      queries.push(queryText);
     });
+    await Bun.sleep(0);
     input.resolve(tail);
     expect(await next).toEqual(tail === ARROW_TAIL + CLOSE ? undefined : ITEM);
     expect(queries.at(-1) ?? "").toBe(query);
-    surface.close();
   });
 }
 
 test("discarded fragmented keys cannot become new search text", async () => {
   const tail = deferred<string>();
   const finish = deferred<string>();
-  const terminal = new FakeTerminal([ESCAPE_PREFIX, tail.promise, finish.promise], VIEWPORT);
-  const surface = new PickerTerminal(terminal);
-  const first = new AbortController();
-  const run = runTerminalPicker({ ...OPTIONS, terminal: surface.lease(first.signal), signal: first.signal });
-  await Bun.sleep(0);
-  first.abort();
-  await run;
   const queries: string[] = [];
-  const next = runTerminalPicker({
-    ...OPTIONS,
-    terminal: surface.lease(),
-    ranker: async (query) => {
-      queries.push(query);
-      return [ITEM];
-    },
+  const next = runReplacementWithInput([ESCAPE_PREFIX, tail.promise, finish.promise], (queryText) => {
+    queries.push(queryText);
   });
+  await Bun.sleep(0);
   tail.resolve(ARROW_TAIL);
   await Bun.sleep(0);
   finish.resolve(ENTER);
   await next;
   expect(queries).toEqual([]);
-  surface.close();
 });

@@ -97,7 +97,9 @@ describe("picker surface lifecycle", () => {
 
     expect(closes).toBe(1);
   });
+});
 
+describe("picker surface error and dismissal recovery", () => {
   test("restores the terminal after picker and close failures", async () => {
     const terminal = new FakeTerminal([]);
 

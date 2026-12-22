@@ -1,40 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
-import type { PickerGroup, PickerItem } from "../src/picker-row.ts";
-import { mouseAction, type PickerState, renderFrame, type Viewport } from "../src/terminal-picker-view.ts";
+import { mouseAction, renderFrame } from "../src/terminal-picker-view.ts";
+import {
+  TEST_ITEMS as ITEMS,
+  NO_AGENTS_MESSAGE,
+  plainFrameText as plain,
+  TEST_PICKER_STATE as STATE,
+  TALL_VIEWPORT,
+  VIEWPORT,
+} from "./terminal-picker-test-support.ts";
 
-const ANSI_PATTERN = /\x1b\[[0-?]*[ -/]*[@-~]/g;
 const ANSI_RESET = "\x1b[0m";
 const TOKYO_GROUP = "\x1b[38;2;217;139;182m";
 const TOKYO_SELECTED = "\x1b[38;2;139;217;174m";
 const TOKYO_MUTED = "\x1b[38;2;115;122;162m";
 const TOKYO_BLOCKED = "\x1b[38;2;247;118;142m";
 const TOKYO_BLOCKED_RGB = { red: 247, green: 118, blue: 142 } as const;
-const VIEWPORT: Viewport = { columns: 24, rows: 6 };
-const TALL_VIEWPORT: Viewport = { columns: 24, rows: 8 };
-const AGENT_NOUN = "agents";
-const NO_AGENTS_MESSAGE = "No agents found.";
-const SAMPLE_REPO_GROUP: PickerGroup = { key: "sample-repo", label: "sample-repo", display: "▾ sample-repo" };
-const HERDR_GROUP: PickerGroup = { key: "herdr", label: "herdr", display: "▾ herdr" };
-const ITEMS: readonly PickerItem[] = [
-  { id: "pi", searchText: "sample-repo main pi", display: "  ✓ main ▸ pi", target: "pane-1", group: SAMPLE_REPO_GROUP },
-  { id: "codex", searchText: "herdr feat codex", display: "  ● feat ▸ codex", target: "pane-2", group: HERDR_GROUP },
-];
-const STATE: PickerState = {
-  prompt: "agents › ",
-  noun: AGENT_NOUN,
-  live: true,
-  emptyMessage: NO_AGENTS_MESSAGE,
-  query: "pi",
-  items: ITEMS,
-  sourceCount: ITEMS.length,
-  selected: 0,
-  scrollTop: 0,
-};
-
-function plain(value: string): string {
-  return value.replaceAll(ANSI_PATTERN, "");
-}
 
 describe("terminal picker rendering", () => {
   test("balances count and close controls above matching content rails", () => {

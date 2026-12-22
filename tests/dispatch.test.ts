@@ -97,7 +97,9 @@ describe("navigation dispatch", () => {
 
     expect(commands).toEqual([["workspace", "focus", "w1"]]);
   });
+});
 
+describe("worktree navigation dispatch", () => {
   test("worktrees use Herdr open when linked", async () => {
     const commands: string[][] = [];
 

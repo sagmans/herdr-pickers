@@ -126,53 +126,43 @@ for (const loadOnStart of LOAD_PHASES) {
   });
 }
 
+async function runFocusCancelScenario(
+  mode: (typeof MODES)[number],
+  beforeDispatch?: () => Promise<void> | void,
+): Promise<{ outcome: Awaited<ReturnType<typeof runPicker>>; focused: string[][] }> {
+  const controller = new AbortController();
+  const focused: string[][] = [];
+  const runner: CommandRunner = async (argv) => {
+    if (argv.includes("focus")) focused.push([...argv]);
+    return { stdout: argv.includes("workspace") ? WORKSPACES : AGENTS, stderr: "", exitCode: 0 };
+  };
+  const outcome = await runPicker(mode, {
+    herdr: new Herdr({ runner }),
+    signal: controller.signal,
+    context: {},
+    config: CONFIG,
+    beforeDispatch: async () => {
+      await beforeDispatch?.();
+      controller.abort();
+    },
+    pickerRunner: async (options) => {
+      const selection = (options.loadOnStart ? await options.reload!() : options).items[0];
+      if (selection) await options.onAccept?.(selection);
+      return selection;
+    },
+  });
+  return { outcome, focused };
+}
+
 for (const mode of MODES) {
   test(`${mode} cancellation suppresses a late accepted selection`, async () => {
-    const controller = new AbortController();
-    const focused: string[][] = [];
-    const runner: CommandRunner = async (argv) => {
-      if (argv.includes("focus")) focused.push([...argv]);
-      return { stdout: argv.includes("workspace") ? WORKSPACES : AGENTS, stderr: "", exitCode: 0 };
-    };
-    const outcome = await runPicker(mode, {
-      herdr: new Herdr({ runner }),
-      signal: controller.signal,
-      context: {},
-      config: CONFIG,
-      pickerRunner: async (options) => {
-        const rows = options.loadOnStart ? await options.reload!() : options;
-        controller.abort();
-        const selection = rows.items[0];
-        if (selection) await options.onAccept?.(selection);
-        return selection;
-      },
-    });
+    const { outcome, focused } = await runFocusCancelScenario(mode);
     expect(outcome).toBe("cancelled");
     expect(focused).toEqual([]);
   });
 
   test(`${mode} waits for focus confirmation before dispatch`, async () => {
-    const controller = new AbortController();
-    const focused: string[][] = [];
-    const runner: CommandRunner = async (argv) => {
-      if (argv.includes("focus")) focused.push([...argv]);
-      return { stdout: argv.includes("workspace") ? WORKSPACES : AGENTS, stderr: "", exitCode: 0 };
-    };
-    const outcome = await runPicker(mode, {
-      herdr: new Herdr({ runner }),
-      signal: controller.signal,
-      context: {},
-      config: CONFIG,
-      beforeDispatch: async () => {
-        await Promise.resolve();
-        controller.abort();
-      },
-      pickerRunner: async (options) => {
-        const selection = (options.loadOnStart ? await options.reload!() : options).items[0];
-        if (selection) await options.onAccept?.(selection);
-        return selection;
-      },
-    });
+    const { outcome, focused } = await runFocusCancelScenario(mode, () => Promise.resolve());
     expect(outcome).toBe("cancelled");
     expect(focused).toEqual([]);
   });

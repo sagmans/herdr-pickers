@@ -1,12 +1,37 @@
 import { POPUP_SURFACE } from "../src/client/popup.ts";
-import type { PickerItem } from "../src/picker-row.ts";
+import type { PickerGroup, PickerItem } from "../src/picker-row.ts";
 import { withPickerSurface } from "../src/picker-surface.ts";
 import type { TerminalAdapter } from "../src/picker-terminal.ts";
 import { type PickerOptions, type PickerTimers, runTerminalPicker } from "../src/terminal-picker.ts";
-import type { Viewport } from "../src/terminal-picker-view.ts";
+import type { PickerState, Viewport } from "../src/terminal-picker-view.ts";
 
 export const VIEWPORT: Viewport = { columns: 24, rows: 6 };
 export const TALL_VIEWPORT: Viewport = { columns: 24, rows: 8 };
+const ANSI_ESCAPE = "\x1b";
+export const ANSI_PATTERN = new RegExp(`${ANSI_ESCAPE}\\[[0-?]*[ -/]*[@-~]`, "g");
+export const AGENT_NOUN = "agents";
+export const NO_AGENTS_MESSAGE = "No agents found.";
+export const SAMPLE_REPO_GROUP: PickerGroup = { key: "sample-repo", label: "sample-repo", display: "▾ sample-repo" };
+export const HERDR_GROUP: PickerGroup = { key: "herdr", label: "herdr", display: "▾ herdr" };
+export const TEST_ITEMS: readonly PickerItem[] = [
+  { id: "pi", searchText: "sample-repo main pi", display: "  ✓ main ▸ pi", target: "pane-1", group: SAMPLE_REPO_GROUP },
+  { id: "codex", searchText: "herdr feat codex", display: "  ● feat ▸ codex", target: "pane-2", group: HERDR_GROUP },
+];
+export const TEST_PICKER_STATE: PickerState = {
+  prompt: "agents › ",
+  noun: AGENT_NOUN,
+  live: true,
+  emptyMessage: NO_AGENTS_MESSAGE,
+  query: "pi",
+  items: TEST_ITEMS,
+  sourceCount: TEST_ITEMS.length,
+  selected: 0,
+  scrollTop: 0,
+};
+
+export function plainFrameText(value: string): string {
+  return value.replaceAll(ANSI_PATTERN, "");
+}
 
 export class FakeTerminal implements TerminalAdapter {
   readonly writes: string[] = [];
