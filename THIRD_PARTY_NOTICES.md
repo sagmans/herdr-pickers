@@ -4,7 +4,7 @@
 
 This plugin ships a color palette derived from the Tokyo Night theme.
 
-Source: https://github.com/tokyo-night/tokyo-night-vscode-theme
+Source: [tokyo-night-vscode-theme](https://github.com/tokyo-night/tokyo-night-vscode-theme)
 
 The MIT License (MIT)
 
