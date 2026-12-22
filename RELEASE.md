@@ -41,12 +41,13 @@ The release surface includes these controls:
   installation.
 - The tracked `.githooks` run type checks, Biome format and lint checks, and
   `./scripts/lint-scripts` (`shellcheck`, `shfmt`, `ruff`) on commit, and
-  tests, type checks, `bun audit`, `bun run lint`, and `./scripts/lint-scripts`
-  on push (after `scripts/setup-hooks`, together with the generic sign-off,
-  signature and secret checks). There is no pull-request CI.
-- `scripts/smoke.ts` runs the plugin in an isolated Herdr runtime. The
-  on-demand smoke workflow runs on macOS and Linux across the declared Herdr
-  version range.
+  tests, type checks, `bun audit`, `bun run lint`, `./scripts/lint-scripts`,
+  and `./scripts/run-smoke` on push (after `scripts/setup-hooks`, together with
+  the generic sign-off, signature and secret checks). There is no CI workflow.
+- `scripts/smoke.ts` runs the plugin in an isolated Herdr runtime. Running
+  `./scripts/run-smoke` verifies the current Herdr pin (`pre-push` runs this on
+  the local OS), and `HERDR_SMOKE_FLOOR=1 ./scripts/run-smoke` verifies the
+  floor Herdr pin (`mise.herdr-floor.toml`) without `mise` shims.
 - `README.md`, `SECURITY.md`, `LICENSE`, and `THIRD_PARTY_NOTICES.md` define
   installation, trust, reporting, and license terms.
 
@@ -62,9 +63,11 @@ Every release must use a dedicated release pull request.
    update them.
 5. Run `bun install --frozen-lockfile`, `bun test`, `bun run typecheck`,
    `bun audit`, `bun run lint`, and `./scripts/lint-scripts`.
-6. If the release changes runtime behavior, run `bun run smoke`.
-7. Run the smoke workflow. It tests both supported platforms and the declared
-   Herdr version range.
+6. Run `./scripts/run-smoke` to verify the current Herdr runtime.
+7. Install the floor pin (`MISE_ENV=herdr-floor mise install`) and run
+   `HERDR_SMOKE_FLOOR=1 ./scripts/run-smoke` to verify the floor Herdr runtime
+   (`mise.herdr-floor.toml`). When changing OS-level or PTY behavior, also run
+   `./scripts/run-smoke` on Linux.
 8. Test mouse input and visual output in a disposable real terminal session.
 9. Get approval for the release pull request.
 10. When all checks pass, squash-merge the release pull request.

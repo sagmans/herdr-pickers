@@ -31,8 +31,9 @@ Use [README.md](README.md) for user-facing behavior and
 
 Use tool versions from `mise.toml`; `mise.lock` pins their checksums, so run
 `mise lock --platform linux-x64,macos-arm64` after changing a tool version. The
-smoke workflow's floor Herdr lives in `mise.herdr-floor.toml`; refresh its lock
-with `MISE_ENV=herdr-floor` set:
+floor Herdr compatibility check (`HERDR_SMOKE_FLOOR=1 ./scripts/run-smoke`)
+uses `mise.herdr-floor.toml`; install its pin or refresh its lock with
+`MISE_ENV=herdr-floor` set (`MISE_ENV=herdr-floor mise install`):
 
 ```sh
 mise install
@@ -62,10 +63,11 @@ workflow files. A missing tool blocks the hook.
 
 `pre-commit` runs the type check, Biome (format and lint), and pinned shell and
 Python checks (`scripts/lint-scripts`: `shellcheck`, `shfmt`, and `ruff`) on
-the staged files; `pre-push` runs the full gate below on every pushed commit.
-Biome is a pinned devDependency; `scripts/biome` refuses a missing binary or
-one that differs from the `package.json` pin, so run
-`bun install --frozen-lockfile` first. Fix formatting with `bun run format`.
+the staged files; `pre-push` runs the full gate below (including
+`./scripts/run-smoke` on each pushed tip). Biome is a pinned devDependency;
+`scripts/biome` refuses a missing binary or one that differs from the
+`package.json` pin, so run `bun install --frozen-lockfile` first. Fix formatting
+with `bun run format`.
 
 The pre-push gate:
 
@@ -75,15 +77,20 @@ bun run typecheck
 bun audit
 bun run lint
 ./scripts/lint-scripts
+./scripts/run-smoke
 ```
 
 TypeScript lint and format rules live in `biome.jsonc` (every relaxed rule
 carries its reason); shell and Python script lint/format rules live in
 `scripts/lint-scripts` with tool versions pinned in `mise.toml`.
 
-Run `bun run smoke` for changes to plugin registration, Herdr commands or JSON,
-popup/TTY behavior, discovery, dispatch, events, or persisted workspace state.
-It requires the tools in `mise.toml` plus `python3`.
+Run `./scripts/run-smoke` for changes to plugin registration, Herdr commands or
+JSON, popup/TTY behavior, discovery, dispatch, events, or persisted workspace
+state. `./scripts/run-smoke` runs pinned `bun`, `herdr`, `fzf`, and `uv` (with
+managed Python `3.14.10`) directly without `mise` shims. It requires the tools
+in `mise.toml` (plus `MISE_ENV=herdr-floor mise install` for
+`HERDR_SMOKE_FLOOR=1`). Use `bun run smoke` only when direct non-shim tools and
+managed Python `3.14.10` are already configured on `PATH`.
 
 ## Change constraints
 

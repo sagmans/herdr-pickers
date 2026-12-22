@@ -163,7 +163,7 @@ fi
 # parsed from $mise_config. Ignore $repo_root for mise itself so untrusted
 # temporary worktrees (at_sha / staged snapshots) never block mise bin-paths
 # or shims while $mise_config stays authoritative.
-pin_specs=()
+pin_triplets=()
 sc_pin=""
 shfmt_pin=""
 ruff_pin=""
@@ -171,27 +171,15 @@ ruff_pin=""
 if [ "${#shell_files[@]}" -gt 0 ]; then
 	sc_pin=$(parse_mise_pin "$mise_config" shellcheck)
 	shfmt_pin=$(parse_mise_pin "$mise_config" shfmt)
-	pin_specs+=("shellcheck@$sc_pin" "shfmt@$shfmt_pin")
+	pin_triplets+=("shellcheck@$sc_pin" shellcheck 'mise install' "shfmt@$shfmt_pin" shfmt 'mise install')
 fi
 if [ "${#python_files[@]}" -gt 0 ]; then
 	ruff_pin=$(parse_mise_pin "$mise_config" ruff)
-	pin_specs+=("ruff@$ruff_pin" "npm:pyright@$PYRIGHT_VERSION")
+	pin_triplets+=("ruff@$ruff_pin" ruff 'mise install' "npm:pyright@$PYRIGHT_VERSION" pyright "mise install npm:pyright@$PYRIGHT_VERSION")
 fi
 
-export MISE_IGNORED_CONFIG_PATHS="${MISE_IGNORED_CONFIG_PATHS:+$MISE_IGNORED_CONFIG_PATHS:}$repo_root"
-
-if command -v mise >/dev/null 2>&1 && [ "${#pin_specs[@]}" -gt 0 ]; then
-	# Prepend exact tool@version install dirs with config loading disabled so
-	# untrusted temporary worktrees (at_sha / staged snapshots) never prompt or fail.
-	if pinned_paths=$(MISE_NO_CONFIG=1 mise --no-config bin-paths "${pin_specs[@]}" </dev/null | paste -sd: -); then
-		if [ -n "$pinned_paths" ]; then
-			PATH="$pinned_paths:$PATH"
-			export PATH
-		fi
-	else
-		echo "lint-scripts: mise bin-paths failed for: ${pin_specs[*]} (run: mise install)" >&2
-		exit 1
-	fi
+if command -v mise >/dev/null 2>&1 && [ "${#pin_triplets[@]}" -gt 0 ]; then
+	prepend_mise_specs 'lint-scripts' "$repo_root" "${pin_triplets[@]}"
 fi
 
 if [ "${#shell_files[@]}" -gt 0 ]; then

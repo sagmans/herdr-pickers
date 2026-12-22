@@ -1,6 +1,7 @@
-# Oldest distinct Herdr runtime the on-demand smoke workflow exercises.
+# Oldest distinct Herdr runtime exercised by floor compatibility smoke checks
+# (`HERDR_SMOKE_FLOOR=1 ./scripts/run-smoke`).
 # A separate mise environment gives this version its own checksummed lockfile,
-# so CI can install it in locked mode without changing the contributor default.
+# so isolated smoke runs stay reproducible without changing the default pin.
 # Activate with MISE_ENV=herdr-floor.
 [tools]
 herdr = "0.8.2"

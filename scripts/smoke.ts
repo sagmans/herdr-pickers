@@ -84,7 +84,7 @@ function createFixtureRepository(): string {
   const repo = join(rt.fixtureRoot, FIXTURE_REPO_DIR);
   mkdirSync(repo, { recursive: true });
   git(repo, "init", "-q", "-b", FIXTURE_DEFAULT_BRANCH);
-  // Reusing signed history avoids weakening Git policy; CI's shallow checkout must remain fetchable.
+  // Reusing signed history avoids weakening Git policy; a shallow checkout must remain fetchable.
   git(repo, "fetch", "-q", "--no-tags", "--update-shallow", PLUGIN_ROOT, "HEAD");
   git(repo, "checkout", "-q", "-B", FIXTURE_DEFAULT_BRANCH, "FETCH_HEAD");
   git(repo, "worktree", "add", "-q", join(rt.fixtureRoot, FIXTURE_WORKTREE_DIR), "-b", FIXTURE_WORKTREE_BRANCH);

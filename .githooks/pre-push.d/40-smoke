@@ -1,0 +1,32 @@
+#!/bin/sh
+# Run the real-Herdr PTY smoke suite against each pushed tip before changes
+# leave the machine, replacing the GitHub Actions smoke workflow.
+set -eu
+# shellcheck disable=SC1090,SC1091  # path exported by .githooks/lib/run-local.sh
+. "${HOOK_HELPERS:?run from .githooks (scripts/setup-hooks)}"
+
+readonly SMOKE_TIMEOUT_SECONDS=180
+
+tips=''
+while read -r _lr local_sha _rr remote_sha; do
+	[ -n "$local_sha" ] || continue
+	if ! is_valid_ref_oids "$local_sha" "$remote_sha"; then
+		echo "pre-push: malformed ref line in smoke check" >&2
+		exit 1
+	fi
+	is_null_oid "$local_sha" && continue
+	tip=$(git rev-parse --verify --quiet "${local_sha}^{commit}") || {
+		echo "pre-push: pushed ref does not resolve to a commit: $local_sha" >&2
+		exit 1
+	}
+	case " $tips " in *" $tip "*) continue ;; esac
+	tips="$tips $tip"
+done <"$HOOK_STDIN_FILE"
+
+# for loop, not `| while`: a failure must exit this script (fail closed).
+# shellcheck disable=SC2086  # one SHA per word
+for sha in $tips; do
+	echo "pre-push: scripts/run-smoke on $(git rev-parse --short "$sha")"
+	at_sha "$sha" run_step 'scripts/run-smoke' "$SMOKE_TIMEOUT_SECONDS" \
+		env HERDR_SMOKE_FLOOR=0 ./scripts/run-smoke || exit 1
+done

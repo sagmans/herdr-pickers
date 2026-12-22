@@ -15,43 +15,9 @@ fi
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd -P)
-mise_config="$repo_root/$MISE_CONFIG_REL"
-
-if [ ! -f "$mise_config" ] || [ -L "$mise_config" ]; then
-	echo "run-tool: missing or symlinked $mise_config" >&2
-	exit 1
-fi
 
 # shellcheck source=scripts/lib/mise-pin.sh
 . "$script_dir/lib/mise-pin.sh"
 
-tool="$1"
-pin=$(parse_mise_pin "$mise_config" "$tool") || exit 1
-
-if ! command -v mise >/dev/null 2>&1; then
-	echo "run-tool: mise is required for pinned $tool@$pin" >&2
-	exit 1
-fi
-
-export MISE_IGNORED_CONFIG_PATHS="${MISE_IGNORED_CONFIG_PATHS:+$MISE_IGNORED_CONFIG_PATHS:}$repo_root"
-
-# Resolve exact tool@version install directory from / so MISE_PARANOID=1 never
-# rejects untrusted worktree/snapshot configs or falls back to ambient versions.
-pinned_paths=$(
-	MISE_NO_CONFIG=1 mise --no-config bin-paths "$tool@$pin" </dev/null 2>/dev/null | paste -sd: -
-) || pinned_paths=''
-
-if [ -z "$pinned_paths" ]; then
-	echo "run-tool: failed to resolve pinned $tool@$pin (run: mise install)" >&2
-	exit 1
-fi
-
-PATH="$pinned_paths:$PATH"
-export PATH
-
-if ! command -v "$tool" >/dev/null 2>&1; then
-	echo "run-tool: $tool@$pin binary missing from resolved path" >&2
-	exit 1
-fi
-
+prepend_mise_tools 'run-tool' "$repo_root" "$repo_root/$MISE_CONFIG_REL" "$1"
 exec "$@"

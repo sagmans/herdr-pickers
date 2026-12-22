@@ -15,8 +15,9 @@ workspace action.
 - Git
 - macOS or Linux; Windows is out of scope
 
-Tested on macOS with Ghostty `1.3.1` and Herdr `0.9.1`. Herdr `0.8.2` stays
-covered by the on-demand PTY smoke workflow, which also exercises Linux.
+Tested on macOS with Ghostty `1.3.1` and Herdr `0.9.1`. Herdr `0.8.2` can be
+verified on demand with `HERDR_SMOKE_FLOOR=1 ./scripts/run-smoke` (after
+`MISE_ENV=herdr-floor mise install`).
 
 ## Install
 
@@ -278,7 +279,8 @@ bun test
 bun run typecheck
 bun run lint         # Biome format and lint check (bun run format fixes formatting)
 ./scripts/lint-scripts  # Pinned shellcheck, shfmt, and ruff checks on repo scripts
-bun run smoke        # PTY smoke against a disposable isolated Herdr runtime
+./scripts/run-smoke     # PTY smoke with pinned tools (direct PATH, no shims)
+bun run smoke           # Direct smoke entrypoint when tools are already on PATH
 ```
 
 The smoke automates dispatch, toggling, reload, all-mode replacement, concurrent

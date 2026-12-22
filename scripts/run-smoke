@@ -1,0 +1,48 @@
+#!/bin/sh
+# Runs scripts/smoke.ts with pinned bun, herdr, fzf, and uv install directories
+# prepended directly to PATH. scripts/smoke-runtime.ts redirects XDG_* homes,
+# which breaks mise shims and forces unpinned Python downloads unless UV_PYTHON
+# and UV_PYTHON_INSTALL_DIR stay set across the isolated smoke environment.
+# Usage: [HERDR_SMOKE_FLOOR=1] scripts/run-smoke [args...]
+set -eu
+
+MISE_CONFIG_REL='mise.toml'
+FLOOR_CONFIG_REL='mise.herdr-floor.toml'
+DEFAULT_UV_PYTHON='3.14.10'
+
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd -P)
+mise_config="$repo_root/$MISE_CONFIG_REL"
+
+case "${HERDR_SMOKE_FLOOR:-0}" in
+0)
+	herdr_config="$mise_config"
+	;;
+1)
+	herdr_config="$repo_root/$FLOOR_CONFIG_REL"
+	;;
+*)
+	echo "run-smoke: HERDR_SMOKE_FLOOR must be 0 or 1 (got: $HERDR_SMOKE_FLOOR)" >&2
+	exit 2
+	;;
+esac
+
+# shellcheck source=scripts/lib/mise-pin.sh
+. "$script_dir/lib/mise-pin.sh"
+
+prepend_mise_tools 'run-smoke' "$repo_root" \
+	"$mise_config" bun \
+	"$herdr_config" herdr \
+	"$mise_config" fzf \
+	"$mise_config" uv
+
+# Capture host uv Python install dir and pin CPython before smoke-runtime.ts
+# redirects XDG_DATA_HOME into /tmp, avoiding per-push network downloads.
+if [ -z "${UV_PYTHON_INSTALL_DIR:-}" ]; then
+	UV_PYTHON_INSTALL_DIR=$(uv python dir) || exit 1
+fi
+UV_PYTHON="$DEFAULT_UV_PYTHON"
+export UV_PYTHON UV_PYTHON_INSTALL_DIR
+
+cd "$repo_root"
+exec bun scripts/smoke.ts "$@"
